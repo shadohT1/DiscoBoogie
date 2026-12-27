@@ -1,15 +1,15 @@
 [submodule "plog"]
 	path = plog
-	url = git@github.com:SergiusTheBest/plog.git
+	url = https://github.com/SergiusTheBest/plog.git
 [submodule "imgui"]
 	path = imgui
-	url = git@github.com:ocornut/imgui.git
+	url = https://github.com/ocornut/imgui.git
 [submodule "stb"]
 	path = stb
-	url = git@github.com:nothings/stb.git
+	url = https://github.com/nothings/stb.git
 [submodule "Detours"]
 	path = Detours
-	url = git@github.com:microsoft/Detours.git
+	url = https://github.com/microsoft/Detours.git
 [submodule "fast_obj"]
 	path = fast_obj
-	url = git@github.com:thisistherk/fast_obj.git
+	url = https://github.com/thisistherk/fast_obj.git
