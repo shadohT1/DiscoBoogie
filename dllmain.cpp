@@ -8,7 +8,7 @@
 #include <plog/Formatters/TxtFormatter.h>
 #include <plog/Appenders/ColorConsoleAppender.h>
 
-#include "Detours/include/detours.h"
+#include "Detours/src/detours.h"
 //#include "stb/stb_image.h"
 #include "imgui/imgui.h"
 #include "imgui/backends/imgui_impl_opengl2.h"
