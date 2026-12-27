@@ -164,6 +164,7 @@
     <ClCompile Include="imgui\imgui_widgets.cpp" />
     <ClCompile Include="model.cpp" />
     <ClCompile Include="opengl.cpp" />
+    <ClCompile Include="shapes.cpp" />
     <ClCompile Include="user32.cpp" />
   </ItemGroup>
   <ItemGroup>
@@ -174,6 +175,7 @@
     </ClInclude>
     <ClInclude Include="model.hpp" />
     <ClInclude Include="opengl.hpp" />
+    <ClInclude Include="shapes.hpp" />
     <ClInclude Include="user32.hpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

@@ -4,6 +4,7 @@
 #include <plog/Log.h>
 #include <format>
 #include "model.hpp"
+#include "shapes.hpp"
 #include "user32.hpp"
 
 namespace opengl
@@ -185,6 +186,8 @@ namespace opengl
 			}
 			ImGui::End();
 		}
+
+		shapes::DrawWindow();
 
 		ImGui::EndFrame();
 		ImGui::Render();

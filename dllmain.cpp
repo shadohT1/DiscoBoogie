@@ -19,6 +19,7 @@
 
 #include "fingerprint.hpp"
 #include "model.hpp"
+#include "shapes.hpp"
 
 DWORD WINAPI OnDLLProcessAttach(LPVOID)
 {
@@ -117,6 +118,8 @@ DWORD WINAPI OnDLLProcessAttach(LPVOID)
 	{
 		PLOG_ERROR << "Failed to find OpenGL32.dll module";
 	}
+
+	shapes::AttachHook();
 
 	const LONG error = DetourTransactionCommit();
 	if (error != NO_ERROR)
