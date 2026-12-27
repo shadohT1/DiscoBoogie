@@ -1,4 +1,5 @@
 #include "model.hpp"
+#include <plog/Log.h>
 #define FAST_OBJ_IMPLEMENTATION
 #include "fast_obj/fast_obj.h"
 #define STB_IMAGE_IMPLEMENTATION
@@ -9,20 +10,30 @@ namespace model
 
 	std::vector<std::shared_ptr<CustomModel>> customModels;
 
+	static std::filesystem::path GetReplacementsFolder(void)
+	{
+		char executeablePath[MAX_PATH]{};
+		GetModuleFileNameA(NULL, executeablePath, MAX_PATH);
+		return std::filesystem::path(executeablePath).parent_path() / "replacements";
+	}
+
 	void Texture::LoadTexture(std::string name)
 	{
-		opengl::originalGlGenTextures(1, &m_TextureName);
-		m_ImageData = stbi_load(name.c_str(), &m_X, &m_Y, &m_Channels, 0);
-		opengl::originalGlBindTexture(GL_TEXTURE_2D, m_TextureName);
-		if (m_Channels == 4)
+		m_TextureName = 0;
+
+		// Always decode to 4 channels: OpenGL would read past the end of a grayscale image uploaded as RGB.
+		auto* imageData = stbi_load(name.c_str(), &m_X, &m_Y, &m_Channels, STBI_rgb_alpha);
+		if (!imageData)
 		{
-			opengl::originalGlTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, m_X, m_Y, 0, GL_RGBA, GL_UNSIGNED_BYTE, m_ImageData);
-		}
-		else
-		{
-			opengl::originalGlTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, m_X, m_Y, 0, GL_RGB, GL_UNSIGNED_BYTE, m_ImageData);
+			PLOG_ERROR << "Could not load " << name << ": " << stbi_failure_reason();
+			return;
 		}
 
+		const bool hasAlpha = m_Channels == STBI_grey_alpha || m_Channels == STBI_rgb_alpha;
+		opengl::originalGlGenTextures(1, &m_TextureName);
+		opengl::originalGlBindTexture(GL_TEXTURE_2D, m_TextureName);
+		opengl::originalGlTexImage2D(GL_TEXTURE_2D, 0, hasAlpha ? GL_RGBA : GL_RGB, m_X, m_Y, 0, GL_RGBA, GL_UNSIGNED_BYTE, imageData);
+		stbi_image_free(imageData);
 	}
 
 	CustomModel::CustomModel(std::string name)
@@ -31,84 +42,82 @@ namespace model
 		m_UVs = std::make_shared<std::vector<float>>();
 		m_Normals = std::make_shared<std::vector<float>>();
 
-		static char executeablePath_[256];
-		GetModuleFileNameA(NULL, executeablePath_, 255);
-		auto executeablePath = std::filesystem::path(executeablePath_);
-		auto folderPath = executeablePath.parent_path();
-
-		auto objPath = folderPath / "replacements" / name;
-
-		if (objPath.has_extension() && objPath.extension() == ".obj" && std::filesystem::exists(objPath))
-		{
-			auto name = objPath;
-			m_FileName = name.filename().string();
-			LoadObj(std::filesystem::absolute(objPath).string());
-
-			name = name.replace_extension(".png");
-			auto pngPath = folderPath / "replacements" / name;
-			m_TextureFileName = pngPath.string();
-
-			//m_Texture.LoadTexture(pngPath.string());
-			m_SucessfullyLoadedModel = true;
-
-			//customModels.push_back(std::shared_ptr<CustomModel>(customModel));
-		}
+		auto path = GetReplacementsFolder() / name;
+		m_FileName = name;
+		m_SucessfullyLoadedModel = LoadObj(path.string());
+		m_TextureFileName = path.replace_extension(".png").string();
 	}
 
-	void CustomModel::LoadObj(std::string name, bool invertUVs)
+	bool CustomModel::LoadObj(std::string name, bool invertUVs)
 	{
-		fastObjMesh* mesh = fast_obj_read(name.c_str());
-		for (int o = mesh->object_count - 1; o < mesh->object_count; o++) {
-			m_IndexCount = 0;
-			for (int i = 0; i < mesh->objects[o].face_count; i++) {
+		const std::unique_ptr<fastObjMesh, decltype(&fast_obj_destroy)> mesh{ fast_obj_read(name.c_str()), fast_obj_destroy };
+		if (!mesh)
+		{
+			PLOG_ERROR << "Could not read " << name;
+			return false;
+		}
 
-				int face_offset = mesh->objects[o].face_offset;
-				int face_verticies = mesh->face_vertices[face_offset + i];
-				for (int k = 0; k < face_verticies; k++) {
-					int j = mesh->objects[o].index_offset + m_IndexCount;
+		// fast_obj doesn't check indices against the file. Index 0 is a blank entry it adds for missing UVs and normals.
+		const auto isValid = [&](const fastObjIndex& index)
+		{
+			return index.p < mesh->position_count && index.t < mesh->texcoord_count && index.n < mesh->normal_count;
+		};
+		const auto addVertex = [&](const fastObjIndex& index)
+		{
+			const float* position = &mesh->positions[index.p * 3];
+			const float* uv = &mesh->texcoords[index.t * 2];
+			const float* normal = &mesh->normals[index.n * 3];
+			m_Vertices->insert(m_Vertices->end(), { position[0], position[1], position[2], 0.0f });
+			m_UVs->insert(m_UVs->end(), { uv[0], invertUVs ? 1 - uv[1] : uv[1] });
+			m_Normals->insert(m_Normals->end(), { normal[0], normal[1], normal[2] });
+		};
 
-					m_Vertices->push_back(mesh->positions[(mesh->indices[j].p) * 3 + 0]);
-					m_Vertices->push_back(mesh->positions[(mesh->indices[j].p) * 3 + 1]);
-					m_Vertices->push_back(mesh->positions[(mesh->indices[j].p) * 3 + 2]);
-					m_Vertices->push_back(0.0);
-
-					if (mesh->texcoords && mesh->texcoord_count > 0) {
-						if (mesh->indices[j].t > 0) {
-							m_UVs->push_back(mesh->texcoords[(mesh->indices[j].t) * 2 + 0]);
-							if (!invertUVs)
-								m_UVs->push_back(mesh->texcoords[(mesh->indices[j].t) * 2 + 1]);
-							else
-								m_UVs->push_back(1 - mesh->texcoords[(mesh->indices[j].t) * 2 + 1]);
-						}
-					}
-
-					if (mesh->normals && mesh->normal_count > 0) {
-						m_Normals->push_back(mesh->normals[(mesh->indices[j].n) * 3 + 0]);
-						m_Normals->push_back(mesh->normals[(mesh->indices[j].n) * 3 + 1]);
-						m_Normals->push_back(mesh->normals[(mesh->indices[j].n) * 3 + 2]);
-					}
-					m_IndexCount++;
+		const fastObjIndex* corners = mesh->indices;
+		for (unsigned int face = 0; face < mesh->face_count; face++)
+		{
+			// Split quads and larger faces into a fan of triangles.
+			for (unsigned int k = 2; k < mesh->face_vertices[face]; k++)
+			{
+				if (isValid(corners[0]) && isValid(corners[k - 1]) && isValid(corners[k]))
+				{
+					addVertex(corners[0]);
+					addVertex(corners[k - 1]);
+					addVertex(corners[k]);
 				}
 			}
-			break;
+			corners += mesh->face_vertices[face];
 		}
+
+		m_IndexCount = m_Vertices->size() / 4;
+		return m_IndexCount > 0;
 	}
 
 	void Initialise(void)
 	{
-		static char executeablePath_[256];
-		GetModuleFileNameA(NULL, executeablePath_, 255);
-		auto executeablePath = std::filesystem::path(executeablePath_);
-		auto folderPath = executeablePath.parent_path();
-		auto replacementPath = folderPath / "replacements";
-		for (const auto& iter : std::filesystem::directory_iterator(replacementPath))
+		std::error_code error;
+		std::filesystem::directory_iterator file{ GetReplacementsFolder(), error };
+		for (; !error && file != std::filesystem::directory_iterator{}; file.increment(error))
 		{
-			if (iter.path().extension() == ".obj")
+			if (_wcsicmp(file->path().extension().c_str(), L".obj") != 0)
 			{
-				auto objName = iter.path().filename().string();
-				//auto customModel = std::make_shared<CustomModel>(objName);
-				customModels.push_back(std::make_shared<CustomModel>(objName));
+				continue;
 			}
+			try
+			{
+				auto customModel = std::make_shared<CustomModel>(file->path().filename().string());
+				if (customModel->m_SucessfullyLoadedModel)
+				{
+					customModels.push_back(customModel);
+				}
+			}
+			catch (const std::exception& exception) // such as a file name that the system code page can't represent
+			{
+				PLOG_ERROR << "Skipped a model: " << exception.what();
+			}
+		}
+		if (error)
+		{
+			PLOG_ERROR << "Could not read the replacements folder: " << error.message();
 		}
 	}
 }

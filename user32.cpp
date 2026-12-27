@@ -3,85 +3,117 @@
 #include "imgui/imgui.h"
 #include "imgui/backends/imgui_impl_win32.h"
 #include <plog/Log.h>
+#include <atomic>
 
 namespace user32
 {
 	HWND gameHWND{ nullptr };
-	HOOKPROC mouseLLHookFunction{ 0 };
-	BYTE mouseLLHookOriginalByteCodeBuffer[3]{ 0 };
-	BYTE mouseLLHookModifiedByteCodeBuffer[3]{ 0xC2, 0x0C, 0x00 };
+	static std::atomic<HOOKPROC> originalMouseLLHook{ nullptr };
 
 	WNDPROC originalWNDPROCCallBack{ nullptr };
 
-	SetWindowLongW originalSetWindowLongW{ reinterpret_cast<SetWindowLongW>(0x75A15940) };
-	LRESULT __stdcall SetWindowLongWHook(HWND hWnd, int arg1, long arg2)
+	static bool IsButtonUp(WPARAM msg)
 	{
-		LRESULT res;
-		return originalSetWindowLongW(hWnd, arg1, arg2);
+		return msg == WM_LBUTTONUP || msg == WM_RBUTTONUP || msg == WM_MBUTTONUP || msg == WM_XBUTTONUP;
 	}
 
-	CallWindowProcW originalCallWindowProcW = { reinterpret_cast<CallWindowProcW>(0) };
-	LRESULT __stdcall CallWindowProcWHook(WNDPROC lpPrevWndFunc, HWND hWnd, UINT Msg, WPARAM wParam, LPARAM lParam)
+	static LRESULT CALLBACK MouseLLHookProxy(int nCode, WPARAM wParam, LPARAM lParam)
 	{
-		return originalCallWindowProcW(lpPrevWndFunc, hWnd, Msg, wParam, lParam);
+		const HOOKPROC orig = originalMouseLLHook.load(std::memory_order_acquire);
+		if (orig && !opengl::showImGuiMenu.load(std::memory_order_acquire))
+		{
+			return orig(nCode, wParam, lParam);
+		}
+		if (orig && IsButtonUp(wParam))
+		{
+			// Without this, a button held while the menu opens would stay pressed in the game.
+			orig(nCode, wParam, lParam);
+			return 0;
+		}
+		return CallNextHookEx(nullptr, nCode, wParam, lParam);
 	}
 
 	LRESULT WINAPI CustomWindowProcCallback(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam)
 	{
 		PLOG_VERBOSE << "CustomWindowProcCallback called";
+		ImGuiIO& io = ImGui::GetIO();
 		if (msg == WM_KEYDOWN)
 		{
 			PLOG_DEBUG << "Key down: " << wParam;
-			if (wParam == VK_INSERT)
+			const bool isRepeat = (HIWORD(lParam) & KF_REPEAT) != 0;
+			if (wParam == VK_INSERT && !isRepeat)
 			{
 				PLOG_INFO << "Toggling ImGui menu";
-				opengl::showImGuiMenu = !opengl::showImGuiMenu;
-				if (opengl::showImGuiMenu)
+				const bool next = !opengl::showImGuiMenu.load(std::memory_order_relaxed);
+				io.MouseDrawCursor = next;
+				if (!next)
 				{
-					memcpy(mouseLLHookFunction, &mouseLLHookModifiedByteCodeBuffer,
-						   sizeof(mouseLLHookModifiedByteCodeBuffer));
+					io.AddFocusEvent(false); // ImGui won't see held keys and buttons being released, so clear them
 				}
-				else
-				{
-					memcpy(mouseLLHookFunction, &mouseLLHookOriginalByteCodeBuffer,
-						   sizeof(mouseLLHookModifiedByteCodeBuffer));
-				}
+				opengl::showImGuiMenu.store(next, std::memory_order_release);
 			}
 		}
-		else if (msg == WM_KEYUP)
-		{
 
+		if (opengl::showImGuiMenu.load(std::memory_order_acquire))
+		{
+			if (ImGui_ImplWin32_WndProcHandler(hWnd, msg, wParam, lParam))
+			{
+				return 1;
+			}
+
+			// Keep input meant for the menu away from the game, except releases of what was pressed before.
+			const bool isMouse = msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST && !IsButtonUp(msg);
+			const bool isKey = msg == WM_KEYDOWN || msg == WM_CHAR;
+			if ((isMouse && io.WantCaptureMouse) || (isKey && io.WantCaptureKeyboard))
+			{
+				return 0;
+			}
 		}
 
-		ImGuiIO& io = ImGui::GetIO();
-		if (opengl::showImGuiMenu)
+		if (originalWNDPROCCallBack == nullptr)
 		{
-			io.MouseDrawCursor = true;
-			ImGui_ImplWin32_WndProcHandler(hWnd, msg, wParam, lParam);
+			return ::DefWindowProcW(hWnd, msg, wParam, lParam);
 		}
-		else
-		{
-			io.MouseDrawCursor = false;
-		}
-		return originalCallWindowProcW(originalWNDPROCCallBack, hWnd, msg, wParam, lParam);
+		return ::CallWindowProcW(originalWNDPROCCallBack, hWnd, msg, wParam, lParam);
 	}
 
-	SetWindowsHookExW originalSetWindowsHookExW = { reinterpret_cast<SetWindowsHookExW>(0) };
+	// Call this from the game's own thread. OpenGL replaces the window's message handler as well, and if both did so
+	// at the same moment on different threads, one of the two would be lost.
+	void AttachToGameWindow(void)
+	{
+		HWND window = nullptr;
+		DWORD processId = 0;
+		do // another program can have a window with the same title
+		{
+			window = FindWindowExA(NULL, window, NULL, "Tribes");
+			GetWindowThreadProcessId(window, &processId);
+		} while (window && processId != GetCurrentProcessId());
+
+		if (window)
+		{
+			ImGui_ImplWin32_Init(window);
+			originalWNDPROCCallBack = (WNDPROC)GetWindowLongW(window, GWL_WNDPROC);
+			SetWindowLongW(window, GWL_WNDPROC, (LONG_PTR)CustomWindowProcCallback);
+			gameHWND = window;
+		}
+	}
+
+	SetWindowsHookExW originalSetWindowsHookExW{ nullptr };
 	HHOOK __stdcall SetWindowsHookExWHook(int idHook, HOOKPROC lpfn, HINSTANCE hmod, DWORD dwThreadId) {
 		PLOG_DEBUG << "SetWindowsHookExWHook called";
-		auto hookFunction = lpfn;
 
-		static DWORD protection{ 0 };
-		
-		if (idHook == WH_MOUSE_LL && hookFunction != mouseLLHookFunction) {
-			PLOG_INFO << "New WH_MOUSE_LL hook function found";
-			mouseLLHookFunction = hookFunction;
-			VirtualProtect(mouseLLHookFunction, sizeof(float), PAGE_EXECUTE_READWRITE, &protection);
-			memcpy(&mouseLLHookOriginalByteCodeBuffer, mouseLLHookFunction,
-				   sizeof(mouseLLHookOriginalByteCodeBuffer));
+		if (idHook == WH_MOUSE_LL && lpfn != nullptr && lpfn != MouseLLHookProxy)
+		{
+			PLOG_INFO << "New WH_MOUSE_LL hook function found; wrapping with proxy";
+			HOOKPROC prev = originalMouseLLHook.exchange(lpfn, std::memory_order_acq_rel);
+			HHOOK hhook = originalSetWindowsHookExW(idHook, MouseLLHookProxy, hmod, dwThreadId);
+			if (!hhook)
+			{
+				originalMouseLLHook.store(prev, std::memory_order_release);
+			}
+			return hhook;
 		}
 
-		HHOOK hhook = originalSetWindowsHookExW(idHook, lpfn, hmod, dwThreadId);
-		return hhook;
+		return originalSetWindowsHookExW(idHook, lpfn, hmod, dwThreadId);
 	}
 }

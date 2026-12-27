@@ -7,9 +7,6 @@
 #include <plog/Init.h>
 #include <plog/Formatters/TxtFormatter.h>
 #include <plog/Appenders/ColorConsoleAppender.h>
-#ifndef _DEBUG
-#define PLOG_DISABLE_LOGGING
-#endif
 
 #include "Detours/include/detours.h"
 //#include "stb/stb_image.h"
@@ -23,11 +20,8 @@
 #include "fingerprint.hpp"
 #include "model.hpp"
 
-void OnDLLProcessAttach(void)
+DWORD WINAPI OnDLLProcessAttach(LPVOID)
 {
-	auto base_address = reinterpret_cast<unsigned int>(GetModuleHandle(0));
-	user32::gameHWND = FindWindowA(NULL, "Tribes");
-
 #ifdef _DEBUG
 	AllocConsole();
 	freopen("CONOUT$", "w", stdout);
@@ -36,16 +30,15 @@ void OnDLLProcessAttach(void)
 #endif
 	PLOG_INFO << "Successfully Injected DLL.";
 
+	// The game keeps running on its own thread, so prepare everything that a hook uses before installing it.
 	IMGUI_CHECKVERSION();
 	ImGui::CreateContext();
 
 	ImGuiIO& io = ImGui::GetIO();
 	io.IniFilename = NULL;  // disable ini loading
 
-	ImGui_ImplWin32_Init(user32::gameHWND);
-	ImGui_ImplOpenGL2_Init();
-
-	user32::originalWNDPROCCallBack = (WNDPROC)SetWindowLongW(user32::gameHWND, GWL_WNDPROC, (LONG_PTR)user32::CustomWindowProcCallback);
+	fingerprint::drawarrays::Initialise();
+	model::Initialise();
 
 	DetourTransactionBegin();
 	DetourUpdateThread(GetCurrentThread());
@@ -54,9 +47,6 @@ void OnDLLProcessAttach(void)
 	if (moduleUser32)
 	{
 		PLOG_INFO << "Successfully found User32.dll module";
-
-		user32::originalCallWindowProcW = reinterpret_cast<user32::CallWindowProcW>(GetProcAddress(moduleUser32, "CallWindowProcW"));
-		DetourAttach(&(PVOID&)user32::originalCallWindowProcW, user32::CallWindowProcWHook);
 
 		user32::originalSetWindowsHookExW = reinterpret_cast<user32::SetWindowsHookExW>(GetProcAddress(moduleUser32, "SetWindowsHookExW"));
 		DetourAttach(&(PVOID&)user32::originalSetWindowsHookExW, user32::SetWindowsHookExWHook);
@@ -80,6 +70,9 @@ void OnDLLProcessAttach(void)
 
 		opengl::originalGlDrawArrays = reinterpret_cast<opengl::glDrawArrays>(GetProcAddress(moduleOpenGL32, "glDrawArrays"));
 		DetourAttach(&(PVOID&)opengl::originalGlDrawArrays, opengl::glDrawArraysHook);
+
+		opengl::originalGlDrawElements = reinterpret_cast<opengl::glDrawElements>(GetProcAddress(moduleOpenGL32, "glDrawElements"));
+		DetourAttach(&(PVOID&)opengl::originalGlDrawElements, opengl::glDrawElementsHook);
 
 		opengl::originalGlEnableClientState = reinterpret_cast<opengl::glEnableClientState>(GetProcAddress(moduleOpenGL32, "glEnableClientState"));
 		DetourAttach(&(PVOID&)opengl::originalGlEnableClientState, opengl::glEnableClientStateHook);
@@ -108,16 +101,29 @@ void OnDLLProcessAttach(void)
 		opengl::originalGlTexParameteri = reinterpret_cast<opengl::glTexParameteri>(GetProcAddress(moduleOpenGL32, "glTexParameteri"));
 		opengl::originalGlTexEnvi = reinterpret_cast<opengl::glTexEnvi>(GetProcAddress(moduleOpenGL32, "glTexEnvi"));
 		opengl::originalGlEnable = reinterpret_cast<opengl::glEnable>(GetProcAddress(moduleOpenGL32, "glEnable"));
+		opengl::originalGlDeleteTextures = reinterpret_cast<opengl::glDeleteTextures>(GetProcAddress(moduleOpenGL32, "glDeleteTextures"));
+		opengl::originalGlGetIntegerv = reinterpret_cast<opengl::glGetIntegerv>(GetProcAddress(moduleOpenGL32, "glGetIntegerv"));
+		opengl::originalGlIsEnabled = reinterpret_cast<opengl::glIsEnabled>(GetProcAddress(moduleOpenGL32, "glIsEnabled"));
+		opengl::originalGlPushClientAttrib = reinterpret_cast<opengl::glPushClientAttrib>(GetProcAddress(moduleOpenGL32, "glPushClientAttrib"));
+		opengl::originalGlPopClientAttrib = reinterpret_cast<opengl::glPopClientAttrib>(GetProcAddress(moduleOpenGL32, "glPopClientAttrib"));
+		opengl::originalGlPushAttrib = reinterpret_cast<opengl::glPushAttrib>(GetProcAddress(moduleOpenGL32, "glPushAttrib"));
+		opengl::originalGlPopAttrib = reinterpret_cast<opengl::glPopAttrib>(GetProcAddress(moduleOpenGL32, "glPopAttrib"));
+		opengl::originalGlMatrixMode = reinterpret_cast<opengl::glMatrixMode>(GetProcAddress(moduleOpenGL32, "glMatrixMode"));
+		opengl::originalGlPushMatrix = reinterpret_cast<opengl::glPushMatrix>(GetProcAddress(moduleOpenGL32, "glPushMatrix"));
+		opengl::originalGlPopMatrix = reinterpret_cast<opengl::glPopMatrix>(GetProcAddress(moduleOpenGL32, "glPopMatrix"));
+		opengl::originalGlDisable = reinterpret_cast<opengl::glDisable>(GetProcAddress(moduleOpenGL32, "glDisable"));
 	}
 	else
 	{
 		PLOG_ERROR << "Failed to find OpenGL32.dll module";
 	}
 
-	DetourTransactionCommit();
-
-	fingerprint::drawarrays::Initialise();
-	model::Initialise();
+	const LONG error = DetourTransactionCommit();
+	if (error != NO_ERROR)
+	{
+		PLOG_ERROR << "Failed to install the hooks, error " << error;
+	}
+	return 0;
 }
 
 BOOL APIENTRY DllMain( HMODULE hModule,
@@ -128,8 +134,18 @@ BOOL APIENTRY DllMain( HMODULE hModule,
     switch (ul_reason_for_call)
     {
     case DLL_PROCESS_ATTACH:
-		CreateThread(NULL, 0, (LPTHREAD_START_ROUTINE)OnDLLProcessAttach, NULL, NULL, NULL);
+	{
+		// The game calls our hooks until it exits, so never let the DLL be unloaded.
+		HMODULE pinned;
+		GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, (LPCSTR)hModule, &pinned);
+
+		HANDLE thread = CreateThread(NULL, 0, OnDLLProcessAttach, NULL, 0, NULL);
+		if (thread)
+		{
+			CloseHandle(thread);
+		}
 		break;
+	}
     case DLL_THREAD_ATTACH:
     case DLL_THREAD_DETACH:
     case DLL_PROCESS_DETACH:

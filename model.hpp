@@ -31,8 +31,6 @@ namespace model
 		int m_Y{ 0 };
 		int m_Channels{ 0 };
 		unsigned int m_TextureName{ 0 };
-		//std::shared_ptr<void> m_ImageData;
-		void* m_ImageData{ nullptr };
 
 		void LoadTexture(std::string name);
 	};
@@ -54,7 +52,7 @@ namespace model
 
 		CustomModel(std::string name);
 	private:
-		void LoadObj(std::string name, bool invertUVs = true);
+		bool LoadObj(std::string name, bool invertUVs = true);
 	};
 
 	extern std::vector<std::shared_ptr<CustomModel>> customModels;

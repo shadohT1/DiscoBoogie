@@ -1,4 +1,5 @@
 #include "fingerprint.hpp"
+#include <cmath>
 #include <memory>
 #include <string>
 #include "opengl.hpp"
@@ -26,11 +27,6 @@ namespace fingerprint
 		std::unordered_map<unsigned int, std::unordered_map<unsigned int, std::vector<std::shared_ptr<FingerprintReplacement>>>> modeToCountToFingerprintReplacements;
 		std::vector<std::shared_ptr<FingerprintReplacement>> fingerprintReplacements;
 
-		FingerprintReplacement::FingerprintReplacement(void)
-		{
-			fingerprintReplacements.push_back(std::shared_ptr<FingerprintReplacement>(this));
-		}
-
 		void DrawWindow(void)
 		{
 			static const char* modeLabels[] = { "0", "1", "2", "3", "4", "5", "6", "7", "8", "9" };
@@ -54,7 +50,7 @@ namespace fingerprint
 						ImGui::Text(string{ "First: " }.append(to_string(fingerprint.m_First)).c_str());
 						ImGui::Text(string{ "Count: " }.append(to_string(fingerprint.m_Count)).c_str());
 
-						if (fingerprint.m_VertexData.m_Enabled || true)
+						if (fingerprint.m_VertexData.m_Enabled && fingerprint.m_VerticesPtr)
 						{
 							ImGui::Separator();
 							ImGui::Indent();
@@ -62,19 +58,18 @@ namespace fingerprint
 							auto vertexDataHeaderTitle = string{ "Vertex Data##" }.append(to_string(i));
 							if (ImGui::CollapsingHeader(vertexDataHeaderTitle.c_str()))
 							{
-								for (int j = 0; j < fingerprint.m_Count; j++)
+								for (unsigned int j = 0; j < fingerprint.m_Count; j++)
 								{
 									ImGui::Indent();
-									//auto& vertexData = fingerprint.m_VertexData;
-									auto vertexDataTitle = to_string(j).append("##").append(to_string(i));
+									auto vertexDataTitle = to_string(j).append("##V").append(to_string(i));
 									if (ImGui::CollapsingHeader(vertexDataTitle.c_str()))
 									{
 										ImGui::SliderFloat(string{ "X##V" }.append(to_string(i)).append("##").append(to_string(j)).c_str(),
-														   &(((float*)(fingerprint.m_VerticesPtr.get()))[j * VERTEX_POINTER_SIZE + 0]), -1E5, 1E5, "%.6f");
+														   &fingerprint.m_VerticesPtr[j].m_X, -1E5, 1E5, "%.6f");
 										ImGui::SliderFloat(string{ "Y##V" }.append(to_string(i)).append("##").append(to_string(j)).c_str(),
-														   &(((float*)(fingerprint.m_VerticesPtr.get()))[j * VERTEX_POINTER_SIZE + 1]), -1E5, 1E5, "%.6f");
+														   &fingerprint.m_VerticesPtr[j].m_Y, -1E5, 1E5, "%.6f");
 										ImGui::SliderFloat(string{ "Z##V" }.append(to_string(i)).append("##").append(to_string(j)).c_str(),
-														   &(((float*)(fingerprint.m_VerticesPtr.get()))[j * VERTEX_POINTER_SIZE + 2]), -1E5, 1E5, "%.6f");
+														   &fingerprint.m_VerticesPtr[j].m_Z, -1E5, 1E5, "%.6f");
 									}
 									ImGui::Unindent();
 								}
@@ -83,7 +78,7 @@ namespace fingerprint
 							ImGui::Unindent();
 						}
 
-						if (fingerprint.m_UVData.m_Enabled || true)
+						if (fingerprint.m_UVData.m_Enabled && fingerprint.m_UVsPtr)
 						{
 							ImGui::Separator();
 							ImGui::Indent();
@@ -91,16 +86,16 @@ namespace fingerprint
 							auto headerTitle = string{ "UV Data##" }.append(to_string(i));
 							if (ImGui::CollapsingHeader(headerTitle.c_str()))
 							{
-								for (int j = 0; j < 5; j++)
+								for (unsigned int j = 0; j < fingerprint.m_Count; j++)
 								{
 									ImGui::Indent();
-									auto dataTitle = to_string(j).append("##").append(to_string(i));
+									auto dataTitle = to_string(j).append("##U").append(to_string(i));
 									if (ImGui::CollapsingHeader(dataTitle.c_str()))
 									{
 										ImGui::SliderFloat(string{ "X##U" }.append(to_string(i)).append("##").append(to_string(j)).c_str(),
-														   &(((float*)(fingerprint.m_UVsPtr.get()))[j * TEXCOORD_POINTER_SIZE + 0]), -1, 1, "%.6f");
+														   &fingerprint.m_UVsPtr[j].m_X, -1, 1, "%.6f");
 										ImGui::SliderFloat(string{ "Y##U" }.append(to_string(i)).append("##").append(to_string(j)).c_str(),
-														   &(((float*)(fingerprint.m_UVsPtr.get()))[j * TEXCOORD_POINTER_SIZE + 1]), -1, 1, "%.6f");
+														   &fingerprint.m_UVsPtr[j].m_Y, -1, 1, "%.6f");
 									}
 									ImGui::Unindent();
 								}
@@ -208,7 +203,12 @@ namespace fingerprint
 
 		void AddFingerprintReplacement(std::shared_ptr<FingerprintReplacement> fingerprintReplacement)
 		{
-			modeToCountToFingerprintReplacements[fingerprintReplacement->m_FingerprintIdentifier.m_Mode][fingerprintReplacement->m_FingerprintIdentifier.m_Count].push_back(fingerprintReplacement);
+			if (!fingerprintReplacement)
+			{
+				return;
+			}
+			fingerprintReplacements.push_back(fingerprintReplacement);
+			modeToCountToFingerprintReplacements[fingerprintReplacement->m_FingerprintIdentifier.m_Mode][fingerprintReplacement->m_FingerprintIdentifier.m_Count].push_back(std::move(fingerprintReplacement));
 		}
 
 		void Initialise(void)
@@ -301,90 +301,115 @@ namespace fingerprint
 			foundFingerprints.clear();
 		}*/
 
-		std::shared_ptr<FingerprintReplacement> CheckFingerprintFound(unsigned int mode, unsigned int count)
+		static bool MatchesReplacement(
+			const std::shared_ptr<FingerprintReplacement>& replacement,
+			unsigned int mode,
+			int first,
+			int count,
+			bool isWildcard)
 		{
-			auto countToFingerprintReplacements = modeToCountToFingerprintReplacements.find(mode);
-			if (countToFingerprintReplacements != modeToCountToFingerprintReplacements.end())
+			if (!replacement)
 			{
-				auto fingerprintReplacements = countToFingerprintReplacements->second.find(count);
-				if (fingerprintReplacements != countToFingerprintReplacements->second.end())
+				return false;
+			}
+
+			const auto& fingerprintIdentifier = replacement->m_FingerprintIdentifier;
+			if (fingerprintIdentifier.m_Mode != mode)
+			{
+				return false;
+			}
+			if (!isWildcard && fingerprintIdentifier.m_Count != count)
+			{
+				return false;
+			}
+
+			bool foundVertex{ true };
+
+			bool foundUV{ true };
+			if (!fingerprintIdentifier.m_IndexUV.empty())
+			{
+				if (latestUVData.m_UVBuffer == nullptr ||
+					latestUVData.m_Type != GL_FLOAT ||
+					latestUVData.m_Size < 2 ||
+					first < 0 ||
+					count <= 0)
 				{
-					auto& replacements = fingerprintReplacements->second;
-					auto replacementFound{ false };
-					for (auto& replacement : replacements)
+					return false;
+				}
+
+				const size_t strideBytes = latestUVData.m_Stride != 0
+					? static_cast<size_t>(latestUVData.m_Stride)
+					: static_cast<size_t>(latestUVData.m_Size) * sizeof(float);
+				const auto* basePtr = static_cast<const unsigned char*>(latestUVData.m_UVBuffer);
+
+				for (const auto& indexUV : fingerprintIdentifier.m_IndexUV)
+				{
+					const unsigned int index = indexUV.first;
+					if (index >= static_cast<unsigned int>(count))
 					{
-						auto& fingerprintIdentifier = replacement->m_FingerprintIdentifier;
-						if (fingerprintIdentifier.m_Mode == mode && (fingerprintIdentifier.m_Count == count ||
-																	 count == -1))
-						{
-							auto foundVertex{ fingerprintIdentifier.m_IndexVertex.size() == 0 };
-							if (true)
-							{
-								foundVertex = false;
-								auto foundAllVertex{ true };
-								//for (auto& indexVertex : fingerprintIdentifier.m_IndexVertex)
-								//{
-								//	auto index = indexVertex.first;
-								//	// get rid of magic numbers
-								//	auto vertexBufferX{ ((float*)(latestVertexData.m_VertexBuffer))[index * VERTEX_POINTER_SIZE + 0] };
-								//	auto vertexBufferY{ ((float*)(latestVertexData.m_VertexBuffer))[index * VERTEX_POINTER_SIZE + 1] };
-								//	auto vertexBufferZ{ ((float*)(latestVertexData.m_VertexBuffer))[index * VERTEX_POINTER_SIZE + 2] };
+						foundUV = false;
+						break;
+					}
 
-								//	if (abs(indexVertex.second.m_X - vertexBufferX) < fingerprint::drawarrays::FingerprintIdentifier::VertexValueDelta &&
-								//		abs(indexVertex.second.m_Y - vertexBufferY) < fingerprint::drawarrays::FingerprintIdentifier::VertexValueDelta &&
-								//		abs(indexVertex.second.m_Z - vertexBufferZ) < fingerprint::drawarrays::FingerprintIdentifier::VertexValueDelta)
-								//	{
-								//		PLOG_DEBUG << std::format("Found Vertex. Index: {0}, X: {1}, Y: {2}, Z: {3}",
-								//								  indexVertex.first, indexVertex.second.m_X, indexVertex.second.m_Y, indexVertex.second.m_Z);
-								//	}
-								//	else
-								//	{
-								//		PLOG_DEBUG << std::format("Did NOT find Vertex. Index: {0}, X: {1}, Y: {2}, Z: {3}",
-								//								  indexVertex.first, indexVertex.second.m_X, indexVertex.second.m_Y, indexVertex.second.m_Z);
-								//		foundAllVertex = false;
-								//		return nullptr;
-								//		break;
-								//	}
-								//}
-								foundVertex = foundAllVertex;
-							}
+					const auto* uvElem = reinterpret_cast<const float*>(
+						basePtr + (static_cast<size_t>(first) + index) * strideBytes);
+					const float uvBufferX = uvElem[0];
+					const float uvBufferY = uvElem[1];
 
-							auto foundUV{ fingerprintIdentifier.m_IndexUV.size() == 0 };
+					if (std::fabs(indexUV.second.m_X - uvBufferX) < fingerprint::drawarrays::FingerprintIdentifier::UVValueDelta &&
+						std::fabs(indexUV.second.m_Y - uvBufferY) < fingerprint::drawarrays::FingerprintIdentifier::UVValueDelta)
+					{
+						PLOG_DEBUG << std::format("Found UV. Index: {0}, X: {1}, Y: {2}",
+												  indexUV.first, indexUV.second.m_X, indexUV.second.m_Y);
+					}
+					else
+					{
+						PLOG_DEBUG << std::format("Did not find UV. Index: {0}, X: {1}, Y: {2}",
+												  indexUV.first, indexUV.second.m_X, indexUV.second.m_Y);
+						foundUV = false;
+						break;
+					}
+				}
+			}
 
-							if (true)
-							{
-								foundUV = false;
-								auto foundAllUV{ true };
-								for (auto& indexUV : fingerprintIdentifier.m_IndexUV)
-								{
-									auto index = indexUV.first;
-									auto uvBufferX{ ((float*)(latestUVData.m_UVBuffer))[index * TEXCOORD_POINTER_SIZE + 0] };
-									auto uvBufferY{ ((float*)(latestUVData.m_UVBuffer))[index * TEXCOORD_POINTER_SIZE + 1] };
+			return foundVertex && foundUV;
+		}
 
-									if (abs(indexUV.second.m_X - uvBufferX) < fingerprint::drawarrays::FingerprintIdentifier::UVValueDelta &&
-										abs(indexUV.second.m_Y - uvBufferY) < fingerprint::drawarrays::FingerprintIdentifier::UVValueDelta)
-									{
-										PLOG_DEBUG << std::format("Found UV. Index: {0}, X: {1}, Y: {2}",
-																  indexUV.first, indexUV.second.m_X, indexUV.second.m_Y);
-									}
-									else
-									{
-										PLOG_DEBUG << std::format("Did not find UV. Index: {0}, X: {1}, Y: {2}",
-																  indexUV.first, indexUV.second.m_X, indexUV.second.m_Y);
-										foundAllUV = false;
-										//return nullptr;
-										break;
-									}
-								}
-								foundUV = foundAllUV;
-							}
+		std::shared_ptr<FingerprintReplacement> CheckFingerprintFound(unsigned int mode, int first, int count)
+		{
+			if (first < 0 || count <= 0)
+			{
+				return nullptr;
+			}
 
-							if (foundVertex && foundUV)
-							{
-								PLOG_DEBUG << "Fingerprint found: " << std::format("Mode: {0}, Count: {1}", mode, count);
-								return replacement;
-							}
-						}
+			auto countToFingerprintReplacements = modeToCountToFingerprintReplacements.find(mode);
+			if (countToFingerprintReplacements == modeToCountToFingerprintReplacements.end())
+			{
+				return nullptr;
+			}
+
+			const unsigned int lookupCounts[2] = {
+				static_cast<unsigned int>(count),
+				static_cast<unsigned int>(-1)
+			};
+
+			for (int pass = 0; pass < 2; ++pass)
+			{
+				if (pass == 1 && lookupCounts[0] == lookupCounts[1])
+				{
+					continue;
+				}
+				auto fingerprintReplacementsIt = countToFingerprintReplacements->second.find(lookupCounts[pass]);
+				if (fingerprintReplacementsIt == countToFingerprintReplacements->second.end())
+				{
+					continue;
+				}
+				for (auto& replacement : fingerprintReplacementsIt->second)
+				{
+					if (MatchesReplacement(replacement, mode, first, count, pass == 1))
+					{
+						PLOG_DEBUG << "Fingerprint found: " << std::format("Mode: {0}, Count: {1}", mode, count);
+						return replacement;
 					}
 				}
 			}

@@ -5,6 +5,12 @@
 #define TEXCOORD_POINTER_SIZE 2
 #define TEXCOORD_POINTER_STRIDE 0
 
+// Missing from opengl/gl.h
+#define GL_MAX_TEXTURE_UNITS 0x84E2
+#define GL_ARRAY_ELEMENT_LOCK_FIRST_EXT 0x81A8
+#define GL_ARRAY_ELEMENT_LOCK_COUNT_EXT 0x81A9
+
+#include <atomic>
 #include "opengl/gl.h"
 #include "imgui/imgui.h"
 #include "imgui/backends/imgui_impl_opengl2.h"
@@ -15,19 +21,23 @@ extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg
 
 namespace opengl
 {
-	extern bool showImGuiMenu;
+	extern std::atomic<bool> showImGuiMenu;
 
 	typedef BOOL(__stdcall* wglSwapBuffers)(int*);
 	extern wglSwapBuffers originalWglSwapBuffers;
 	BOOL __stdcall wglSwapBuffersHook(int* arg1);
 
-	typedef void(__stdcall* wglMakeCurrent)(void* unnamedParam1, void* unnamedParam2);
+	typedef BOOL(__stdcall* wglMakeCurrent)(HDC hdc, HGLRC hglrc);
 	extern wglMakeCurrent originalWglMakeCurrent;
-	void __stdcall wglMakeCurrentHook(void* unnamedParam1, void* unnamedParam2);
+	BOOL __stdcall wglMakeCurrentHook(HDC hdc, HGLRC hglrc);
 
 	typedef void(__stdcall* glDrawArrays)(int, int, int);
 	extern glDrawArrays originalGlDrawArrays;
 	void __stdcall glDrawArraysHook(int mode, int first, int count);
+
+	typedef void(__stdcall* glDrawElements)(unsigned int, int, unsigned int, const void*);
+	extern glDrawElements originalGlDrawElements;
+	void __stdcall glDrawElementsHook(unsigned int mode, int count, unsigned int type, const void* indices);
 
 	typedef void(__stdcall* glEnableClientState)(unsigned int);
 	extern glEnableClientState originalGlEnableClientState;
@@ -81,4 +91,37 @@ namespace opengl
 
 	typedef void(__stdcall* glEnable)(int);
 	extern glEnable originalGlEnable;
+
+	typedef void(__stdcall* glDeleteTextures)(GLsizei, const GLuint*);
+	extern glDeleteTextures originalGlDeleteTextures;
+
+	typedef void(__stdcall* glGetIntegerv)(GLenum, GLint*);
+	extern glGetIntegerv originalGlGetIntegerv;
+
+	typedef GLboolean(__stdcall* glIsEnabled)(GLenum);
+	extern glIsEnabled originalGlIsEnabled;
+
+	typedef void(__stdcall* glPushClientAttrib)(GLbitfield);
+	extern glPushClientAttrib originalGlPushClientAttrib;
+
+	typedef void(__stdcall* glPopClientAttrib)(void);
+	extern glPopClientAttrib originalGlPopClientAttrib;
+
+	typedef void(__stdcall* glPushAttrib)(GLbitfield);
+	extern glPushAttrib originalGlPushAttrib;
+
+	typedef void(__stdcall* glPopAttrib)(void);
+	extern glPopAttrib originalGlPopAttrib;
+
+	typedef void(__stdcall* glMatrixMode)(GLenum);
+	extern glMatrixMode originalGlMatrixMode;
+
+	typedef void(__stdcall* glPushMatrix)(void);
+	extern glPushMatrix originalGlPushMatrix;
+
+	typedef void(__stdcall* glPopMatrix)(void);
+	extern glPopMatrix originalGlPopMatrix;
+
+	typedef void(__stdcall* glDisable)(GLenum);
+	extern glDisable originalGlDisable;
 }

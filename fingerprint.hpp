@@ -24,11 +24,10 @@ namespace fingerprint
 	{
 	public:
 		bool m_Enabled{ false };
-		//unsigned int m_Size{ 0 };
-		//unsigned int m_Type{ 0 };
-		//unsigned int m_Stride{ 0 };
-		//std::unique_ptr<float[]> m_VertexBuffer;
-		void* m_VertexBuffer{ nullptr };
+		unsigned int m_Size{ 0 };
+		unsigned int m_Type{ 0 };
+		unsigned int m_Stride{ 0 };
+		const void* m_VertexBuffer{ nullptr };
 	};
 
 	
@@ -37,11 +36,10 @@ namespace fingerprint
 	{
 	public:
 		bool m_Enabled{ false };
-		//unsigned int m_Size{ 0 };
-		//unsigned int m_Type{ 0 };
-		//unsigned int m_Stride{ 0 };
-		//std::unique_ptr<float[]> m_UVBuffer;
-		void* m_UVBuffer{ nullptr };
+		unsigned int m_Size{ 0 };
+		unsigned int m_Type{ 0 };
+		unsigned int m_Stride{ 0 };
+		const void* m_UVBuffer{ nullptr };
 	};
 
 
@@ -98,7 +96,7 @@ namespace fingerprint
 			FingerprintIdentifier m_FingerprintIdentifier;
 			std::shared_ptr<model::CustomModel> m_CustomModel{ nullptr };
 
-			FingerprintReplacement(void);
+			FingerprintReplacement(void) = default;
 		};
 
 		extern std::vector<Fingerprint> foundFingerprints;
@@ -113,7 +111,7 @@ namespace fingerprint
 		*/
 		void AddFingerprintReplacement(std::shared_ptr<FingerprintReplacement> fingerprintReplacement);
 		void Initialise(void);
-		std::shared_ptr<FingerprintReplacement> CheckFingerprintFound(unsigned int mode, unsigned int count);
+		std::shared_ptr<FingerprintReplacement> CheckFingerprintFound(unsigned int mode, int first, int count);
 		//void reset(void);
 	}
 }
