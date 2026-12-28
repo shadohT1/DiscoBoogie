@@ -353,14 +353,15 @@ namespace shapes
 		{
 			int m_Version{ 0 };
 			std::string m_Keys[2]; // without and with its number
+			std::string m_BoneKey; // without its number, whatever is before that
 		};
-		std::vector<NodeInfo> nodes(customModel->m_Bends ? shape.m_Nodes.size() : 0);
+		std::vector<NodeInfo> nodes(shape.m_Nodes.size());
 		for (size_t i = 0; i < nodes.size(); i++)
 		{
 			const auto& text = shape.m_Names.at(shape.m_Nodes[i].m_Name).m_Text;
 			const std::string name(text, strnlen(text, sizeof(text)));
 			const auto holders = GetNodes(shape, i);
-			nodes[i] = { holders.size() > 1 ? holders[1] : 0, { GetNodeKey(name, false), GetNodeKey(name, true) } };
+			nodes[i] = { holders.size() > 1 ? holders[1] : 0, { GetKey(name, false), GetKey(name, true) }, GetNodeKey(name, false) };
 		}
 		const auto findNode = [&](const model::Bone& bone, int version, int otherwise)
 		{
@@ -371,7 +372,7 @@ namespace shapes
 					const auto key = GetNodeKey(name, withNumber);
 					for (size_t i = 0; i < nodes.size() && !key.empty(); i++)
 					{
-						if (nodes[i].m_Version == version && nodes[i].m_Keys[withNumber] == key)
+						if (nodes[i].m_Version == version && (withNumber ? nodes[i].m_Keys[1] : nodes[i].m_BoneKey) == key)
 						{
 							return static_cast<int>(i);
 						}
@@ -421,20 +422,49 @@ namespace shapes
 											   [&](const model::Animation& animation) { return GetKey(animation.m_Name, true) == key; });
 			animations.push_back(namesake != customModel->m_Animations.end() ? &*namesake : nullptr);
 		}
-		const auto movesItself = [&](int joint)
+		// How many of an object's names are of things that move in the file, which is all up to the topmost that does.
+		const auto countMoving = [&](int joint)
 		{
-			for (; joint >= 0; joint = customModel->m_Joints[joint].m_Parent)
+			size_t count{ 0 };
+			for (size_t i = 1; joint >= 0; joint = customModel->m_Joints[joint].m_Parent, i++)
 			{
 				for (const auto* animation : animations)
 				{
 					if (animation && std::any_of(animation->m_Tracks.begin(), animation->m_Tracks.end(),
 												 [&](const model::Track& track) { return track.m_Joint == joint; }))
 					{
-						return true;
+						count = i;
 					}
 				}
 			}
-			return false;
+			return count;
+		};
+
+		// The node with the name of an object or of the nearest that it is attached to, or -1 if a part has that name.
+		const auto findCarrier = [&](const std::vector<std::string>& names, size_t first, int version)
+		{
+			const auto findNamesake = [&](const auto& list, const std::string& name)
+			{
+				for (const bool exact : { true, false })
+				{
+					const auto isNamesake = [&, key = GetKey(name, exact)](const auto& info) { return info.m_Version == version && info.m_Keys[exact] == key; };
+					const auto namesake = std::find_if(list.begin(), list.end(), isNamesake);
+					if (namesake != list.end())
+					{
+						return static_cast<int>(namesake - list.begin());
+					}
+				}
+				return -1;
+			};
+			for (size_t i = first; i < names.size() && findNamesake(parts, names[i]) < 0; i++)
+			{
+				const int node = findNamesake(nodes, names[i]);
+				if (node >= 0)
+				{
+					return node;
+				}
+			}
+			return -1;
 		};
 
 		const auto films = FindFilms(shape);
@@ -455,7 +485,8 @@ namespace shapes
 					const auto film = films.find(GetKey(CutExtension(customModel->m_Pieces[piece.m_Piece].m_Material), true));
 					Object object = film != films.end() ? film->second : Object{};
 					object.m_Piece = &piece;
-					object.m_MovesItself = movesItself(piece.m_Joint);
+					const size_t movingCount = countMoving(piece.m_Joint);
+					object.m_MovesItself = movingCount > 0;
 					object.m_IsShown = object.m_PlaceOf < 0 || std::none_of(objects.begin(), objects.end(), [&](const Object& other)
 					{
 						return other.m_PlaceOf == object.m_PlaceOf && other.m_Picture != object.m_Picture;
@@ -471,6 +502,11 @@ namespace shapes
 					}
 					if (piece.m_Bones.empty())
 					{
+						object.m_Node = findCarrier(piece.m_Names, movingCount, version);
+						if (object.m_Node >= 0)
+						{
+							object.m_ToNode = GetPlacement(shape, Part{}, GetNodes(shape, object.m_Node), customModel->m_HasBounds);
+						}
 						objects.push_back(object);
 						continue;
 					}
@@ -616,12 +652,13 @@ namespace shapes
 
 		const auto areAny = [&](auto are) { return std::any_of(replacement.m_Objects.begin(), replacement.m_Objects.end(), are); };
 		const bool moveThemselves = areAny([](const Object& object) { return object.m_MovesItself; });
-		if (!moveThemselves && !areAny([](const Object& object) { return object.m_Bend && IsDue(object); }))
+		if (!moveThemselves && !areAny([](const Object& object) { return object.m_Node >= 0 || (object.m_Bend && IsDue(object)); }))
 		{
 			return;
 		}
 
-		// The game is about to move all of this to where its part is now. What bends or moves by itself doesn't follow that.
+		// The game is about to move all of this to where its part is now. What bends, goes with a node or moves by itself
+		// doesn't follow that.
 		using namespace DirectX;
 		const auto getNodePlace = [nodes = Read<const char*>(model, 0x3C)](int index)
 		{
@@ -633,7 +670,11 @@ namespace shapes
 		const XMMATRIX fromModel = XMMatrixInverse(nullptr, partPlace);
 		for (Object& object : replacement.m_Objects)
 		{
-			if (object.m_Bend && IsDue(object))
+			if (object.m_Node >= 0)
+			{
+				XMStoreFloat4x4(&object.m_Placement, XMLoadFloat4x4(&object.m_ToNode) * getNodePlace(object.m_Node) * fromModel);
+			}
+			else if (object.m_Bend && IsDue(object))
 			{
 				XMStoreFloat4x4(&object.m_Placement, fromModel);
 				for (size_t i = 0; i < object.m_Bend->m_Nodes.size(); i++)
@@ -671,7 +712,8 @@ namespace shapes
 				const int joint = object.m_Piece->m_Joint;
 				const XMMATRIX atRest = GetPlace(*replacement.m_CustomModel, joint, {}) * toGame;
 				const XMMATRIX now = GetPlace(*replacement.m_CustomModel, joint, animations) * toGame;
-				XMStoreFloat4x4(&object.m_Placement, XMMatrixInverse(nullptr, atRest) * now * fromPart);
+				const XMMATRIX fromCarrier = object.m_Node >= 0 ? XMLoadFloat4x4(&object.m_Placement) : fromPart;
+				XMStoreFloat4x4(&object.m_Placement, XMMatrixInverse(nullptr, atRest) * now * fromCarrier);
 			}
 		}
 	}

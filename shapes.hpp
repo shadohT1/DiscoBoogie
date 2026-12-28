@@ -29,6 +29,10 @@ namespace shapes
 		size_t m_Colour{ model::Colour };
 		// Whether the file moves it, in an animation with the name of one of the game's. Otherwise it moves with the part.
 		bool m_MovesItself{ false };
+		// The node of the game's model that carries it, if it's named after one instead of a part, and what undoes the
+		// place that the node has while nothing moves.
+		int m_Node{ -1 };
+		DirectX::XMFLOAT4X4 m_ToNode{};
 		std::shared_ptr<Bend> m_Bend; // null if it's stiff
 		DirectX::XMFLOAT4X4 m_Placement{};
 	};
