@@ -261,7 +261,12 @@ namespace shapes
 					for (const int picture : { placeOf, static_cast<int>(key.m_Picture) })
 					{
 						const auto& fileName = shape.m_Materials.at(picture).m_FileName;
-						const std::string name(fileName, strnlen(fileName, sizeof(fileName)));
+						std::string name(fileName, strnlen(fileName, sizeof(fileName)));
+						if (name.size() > 4 && name.starts_with("_d") && name[3] == '_')
+						{
+							// The game calls a picture that it has drawn damage on _d1_, _d2_ or _d3_ and the old name.
+							name.erase(0, 4);
+						}
 						films[GetKey(CutExtension(name), true)] = { nullptr, picture, placeOf };
 					}
 				}
