@@ -150,31 +150,78 @@ namespace model
 			std::all_of(data.accessors, data.accessors + data.accessors_count, isAccessorSafe);
 	}
 
-	// Where a mesh stands in its model, as a matrix with its columns one after the other.
-	static void GetPlacement(const cgltf_node& node, float (&placement)[16])
+	using Matrix = std::array<float, 16>; // its columns one after the other
+
+	// Where a mesh stands in its model: one matrix or, if it is attached to bones, one for each bone.
+	static std::vector<Matrix> GetPlacements(const cgltf_node& node)
 	{
 		const cgltf_skin* skin = node.skin;
 		if (!skin || skin->joints_count == 0)
 		{
-			cgltf_node_transform_world(&node, placement);
-			return;
+			std::vector<Matrix> placements(1);
+			cgltf_node_transform_world(&node, placements[0].data());
+			return placements;
 		}
 
-		// ponytail: the whole mesh follows its first bone, which is exact while the bones are where the mesh was attached
-		// to them. Blend all bones of each vertex once there is animation.
-		float bone[16];
-		float meshToBone[16]{ 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
-		cgltf_node_transform_world(skin->joints[0], bone);
-		if (skin->inverse_bind_matrices && skin->inverse_bind_matrices->count > 0)
+		std::vector<Matrix> placements(skin->joints_count);
+		for (size_t joint = 0; joint < placements.size(); joint++)
 		{
-			cgltf_accessor_read_float(skin->inverse_bind_matrices, 0, meshToBone, 16);
+			Matrix bone;
+			Matrix meshToBone{ 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
+			cgltf_node_transform_world(skin->joints[joint], bone.data());
+			if (skin->inverse_bind_matrices && joint < skin->inverse_bind_matrices->count)
+			{
+				cgltf_accessor_read_float(skin->inverse_bind_matrices, joint, meshToBone.data(), 16);
+			}
+			for (int i = 0; i < 16; i++)
+			{
+				const float* column = &meshToBone[i / 4 * 4];
+				const float* row = &bone[i % 4];
+				placements[joint][i] = row[0] * column[0] + row[4] * column[1] + row[8] * column[2] + row[12] * column[3];
+			}
 		}
-		for (int i = 0; i < 16; i++)
+		return placements;
+	}
+
+	// Where one vertex goes: the placements of the bones it is attached to, blended by how strongly it follows each.
+	static Matrix GetVertexPlacement(const std::vector<Matrix>& placements, const cgltf_primitive& primitive, size_t vertex)
+	{
+		Matrix blend{};
+		float total{ 0 };
+		for (int set = 0;; set++) // each set names four more bones
 		{
-			const float* column = &meshToBone[i / 4 * 4];
-			const float* row = &bone[i % 4];
-			placement[i] = row[0] * column[0] + row[4] * column[1] + row[8] * column[2] + row[12] * column[3];
+			const cgltf_accessor* jointSet = cgltf_find_accessor(&primitive, cgltf_attribute_type_joints, set);
+			const cgltf_accessor* weightSet = cgltf_find_accessor(&primitive, cgltf_attribute_type_weights, set);
+			cgltf_uint joints[4]{};
+			float weights[4]{};
+			if (!jointSet || !weightSet ||
+				!cgltf_accessor_read_uint(jointSet, vertex, joints, 4) || !cgltf_accessor_read_float(weightSet, vertex, weights, 4))
+			{
+				break;
+			}
+			for (int i = 0; i < 4; i++)
+			{
+				if (joints[i] >= placements.size()) // cgltf_validate doesn't check this
+				{
+					continue;
+				}
+				total += weights[i];
+				for (int k = 0; k < 16; k++)
+				{
+					blend[k] += weights[i] * placements[joints[i]][k];
+				}
+			}
 		}
+
+		if (!(total > 0)) // not attached to any bone
+		{
+			return placements[0];
+		}
+		for (float& value : blend)
+		{
+			value /= total;
+		}
+		return blend;
 	}
 
 	// A glTF material's colour, or its colour picture if it has one. (The other pictures are for lighting.)
@@ -251,7 +298,7 @@ namespace model
 			return false;
 		}
 
-		const auto addTriangles = [&](const cgltf_primitive& primitive, const float (&placement)[16])
+		const auto addTriangles = [&](const cgltf_primitive& primitive, const std::vector<Matrix>& placements)
 		{
 			const int uvSet = primitive.material ? primitive.material->pbr_metallic_roughness.base_color_texture.texcoord : 0;
 			const cgltf_accessor* positions = cgltf_find_accessor(&primitive, cgltf_attribute_type_position, 0);
@@ -266,6 +313,7 @@ namespace model
 			}
 
 			// Moves a point (w = 1) or direction (w = 0) into place, and from glTF's axes (Y is up) to the game's (Z is up).
+			Matrix placement;
 			const auto place = [&](const float (&v)[3], float w)
 			{
 				const auto row = [&](int i) { return placement[i] * v[0] + placement[i + 4] * v[1] + placement[i + 8] * v[2] + placement[i + 12] * w; };
@@ -274,7 +322,11 @@ namespace model
 			const size_t cornerCount = primitive.indices ? primitive.indices->count : positions->count;
 			for (size_t i = 0; i < cornerCount / 3 * 3; i++)
 			{
-				const size_t index = primitive.indices ? cgltf_accessor_read_index(primitive.indices, i) : i;
+				size_t index = primitive.indices ? cgltf_accessor_read_index(primitive.indices, i) : i;
+				if (index >= positions->count) // cgltf_validate misses indices that a "sparse" block replaces
+				{
+					index = 0;
+				}
 				float normal[3]{}, uv[2]{};
 				cgltf_accessor_read_float(positions, index, position, 3);
 				if (normals)
@@ -285,6 +337,7 @@ namespace model
 				{
 					cgltf_accessor_read_float(uvs, index, uv, 2);
 				}
+				placement = GetVertexPlacement(placements, primitive, index);
 				const auto placed = place(position, 1);
 				const auto direction = place(normal, 0);
 				m_Vertices->insert(m_Vertices->end(), { placed[0], placed[1], placed[2], 0.0f });
@@ -306,13 +359,11 @@ namespace model
 				{
 					continue;
 				}
-				float placement[16];
-				GetPlacement(node, placement);
 				for (const auto& primitive : std::span{ node.mesh->primitives, node.mesh->primitives_count })
 				{
 					if (primitive.material == material)
 					{
-						addTriangles(primitive, placement);
+						addTriangles(primitive, GetPlacements(node));
 					}
 				}
 			}
