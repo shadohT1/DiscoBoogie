@@ -12,7 +12,8 @@ sys.dont_write_bytecode = True
 import bmesh
 import bpy
 import numpy as np
-from mathutils import Matrix
+from mathutils import Matrix, Vector
+from mathutils.geometry import barycentric_transform
 
 WEAPONS = {  # the game's model: the remake's file, and the name of the game's part for each of its objects
     'disc': (r'Blender_Astra_01\astra_model_v03\disc_game.blend', {'DiscLauncher': 'Disc Launcher', 'Disc': 'Disc'}),
@@ -93,7 +94,14 @@ def animate_blaster_display():
 
 def light_up_plasma_cell():
     """While the game's plasma gun reloads, it switches the cell to its second UV map, which has the cap in glowing
-    colours. Here, that map moves the ring on the cap to a spot of the remake's picture that glows orange."""
+    colours. Here, that map moves the ring on the cap to where the remake's picture has the amber light that is on the
+    right of the magazine."""
+    gun = bpy.data.objects['Plasma']
+    found, spot, _, index = gun.closest_point_on_mesh(gun.matrix_world.inverted() @ Vector((.027, -.1278, .155)))
+    assert found, 'the amber light is not where it was'
+    face = gun.data.polygons[index]
+    amber = barycentric_transform(spot, *(gun.data.vertices[v].co for v in face.vertices),
+                                  *(Vector((*gun.data.uv_layers[0].data[i].uv, 0)) for i in face.loop_indices))
     cell = bpy.data.objects['Ammo']
     mesh = cell.data
     rest = mesh.uv_layers[0]
@@ -105,7 +113,7 @@ def light_up_plasma_cell():
         if all(abs(v.y + .28) < 1e-4 and .0265 < math.hypot(v.x + .0015, v.z - .432) < .0375 for v in corners):
             changed += 1
             for corner in face.loop_indices:
-                uvs[corner * 2:corner * 2 + 2] = 1404 / 2048, 1 - 1788 / 2048
+                uvs[corner * 2:corner * 2 + 2] = amber[:2]
     assert changed, 'the ring is not where it was'
     mesh.uv_layers.new(name='Reload').data.foreach_set('uv', uvs)
     mesh.uv_layers.active = rest
