@@ -20,12 +20,21 @@ namespace shapes
 	// first and the second argument is unused.
 	typedef void(__fastcall* RenderPart)(const void* part, void* unused, const void* model, void* renderContext);
 	static RenderPart originalRenderPart{ nullptr };
+	// The one that draws a whole model, by calling the above for each part.
+	typedef void(__fastcall* RenderModel)(const void* model, void* unused, void* renderContext);
+	static RenderModel originalRenderModel{ nullptr };
 	static void* const gameBase = reinterpret_cast<void*>(0x00400000);
 
 	// The parts drawn since the last frame, by file name.
 	static std::map<std::string, std::set<std::string>> drawnParts;
 
 	const PartReplacement* currentReplacement{ nullptr };
+	bool areBentDrawn{ false };
+
+	bool IsDue(const Object& object)
+	{
+		return object.m_IsShown && !(object.m_Bend && areBentDrawn);
+	}
 
 	template <typename T>
 	static T Read(const void* object, size_t offset)
@@ -134,11 +143,10 @@ namespace shapes
 			CopyList(shape, 0x7C, 0x8C, copy.m_Keys) && (!materials || CopyList(materials, 0x28, 0x20, copy.m_Materials));
 	}
 
-	// The nodes that hold a part, from the top of the model down to the part's own.
-	static std::vector<int> GetNodes(const Shape& shape, const Part& part)
+	// The nodes that hold a node, from the top of the model down to the node itself.
+	static std::vector<int> GetNodes(const Shape& shape, size_t node)
 	{
 		std::vector<int> nodes;
-		size_t node = part.m_Node;
 		while (node < shape.m_Nodes.size() && nodes.size() < shape.m_Nodes.size())
 		{
 			nodes.insert(nodes.begin(), node);
@@ -240,6 +248,13 @@ namespace shapes
 		return key;
 	}
 
+	// Nodes have the number of their version too, but right behind the name: the bone "head" is the game's "head50".
+	static std::string GetNodeKey(const std::string& name, bool withNumber)
+	{
+		const auto key = GetKey(name, true);
+		return withNumber ? key : key.substr(0, key.find_last_not_of("0123456789") + 1);
+	}
+
 	static std::string CutExtension(const std::string& name)
 	{
 		return name.substr(0, name.rfind('.'));
@@ -279,6 +294,7 @@ namespace shapes
 	// under a top node of its own. A file can do the same, or have just one that serves for every distance.
 	static std::vector<PartReplacement> ShareOut(const Shape& shape, const std::shared_ptr<model::CustomModel>& customModel)
 	{
+		using namespace DirectX;
 		struct PartInfo
 		{
 			std::vector<int> m_Nodes;
@@ -293,7 +309,7 @@ namespace shapes
 		{
 			const Name& name = shape.m_Names.at(part.m_Name);
 			const std::string text(name.m_Text, strnlen(name.m_Text, sizeof(name.m_Text)));
-			PartInfo info{ GetNodes(shape, part) };
+			PartInfo info{ GetNodes(shape, part.m_Node) };
 			info.m_Version = info.m_Nodes.size() > 1 ? info.m_Nodes[1] : 0;
 			info.m_Keys[0] = GetKey(text, false);
 			info.m_Keys[1] = GetKey(text, true);
@@ -326,6 +342,52 @@ namespace shapes
 				}
 			}
 			return parts.size();
+		};
+
+		// Likewise the node of a version for a bone, or the given one if there is none.
+		struct NodeInfo
+		{
+			int m_Version{ 0 };
+			std::string m_Keys[2]; // without and with its number
+		};
+		std::vector<NodeInfo> nodes(customModel->m_Bends ? shape.m_Nodes.size() : 0);
+		for (size_t i = 0; i < nodes.size(); i++)
+		{
+			const auto& text = shape.m_Names.at(shape.m_Nodes[i].m_Name).m_Text;
+			const std::string name(text, strnlen(text, sizeof(text)));
+			const auto holders = GetNodes(shape, i);
+			nodes[i] = { holders.size() > 1 ? holders[1] : 0, { GetNodeKey(name, false), GetNodeKey(name, true) } };
+		}
+		const auto findNode = [&](const model::Bone& bone, int version, int otherwise)
+		{
+			for (const auto& name : bone.m_Names)
+			{
+				for (const bool withNumber : { true, false })
+				{
+					const auto key = GetNodeKey(name, withNumber);
+					for (size_t i = 0; i < nodes.size() && !key.empty(); i++)
+					{
+						if (nodes[i].m_Version == version && nodes[i].m_Keys[withNumber] == key)
+						{
+							return static_cast<int>(i);
+						}
+					}
+				}
+			}
+			return otherwise;
+		};
+		const auto getBend = [&](const std::vector<model::Bone>& bones, int version, int otherwise)
+		{
+			auto bend = std::make_shared<Bend>();
+			for (const model::Bone& bone : bones)
+			{
+				const int node = findNode(bone, version, otherwise);
+				const auto toNode = GetPlacement(shape, Part{}, GetNodes(shape, node), customModel->m_HasBounds);
+				bend->m_Nodes.push_back(node);
+				XMStoreFloat4x4(&bend->m_ToNodes.emplace_back(), XMLoadFloat4x4(&bone.m_Placement) * XMLoadFloat4x4(&toNode));
+			}
+			bend->m_Bones.resize(bones.size());
+			return bend;
 		};
 
 		std::vector<int> versions; // the version that each object is made for, 0 if its name doesn't tell, or -1 for none
@@ -382,7 +444,8 @@ namespace shapes
 				{
 					const auto& piece = customModel->m_ObjectPieces[i];
 					const size_t match = findPart(piece, false, version);
-					auto& objects = replacements[match < parts.size() ? match : mainPart].m_Objects;
+					const size_t part = match < parts.size() ? match : mainPart;
+					auto& objects = replacements[part].m_Objects;
 
 					// An object whose material is named like a picture from a film only shows when that picture has its turn.
 					const auto film = films.find(GetKey(CutExtension(customModel->m_Pieces[piece.m_Piece].m_Material), true));
@@ -393,7 +456,19 @@ namespace shapes
 					{
 						return other.m_PlaceOf == object.m_PlaceOf && other.m_Picture != object.m_Picture;
 					});
-					objects.push_back(object);
+					if (piece.m_Bones.empty())
+					{
+						objects.push_back(object);
+						continue;
+					}
+					object.m_Bend = getBend(piece.m_Bones, version, shape.m_Parts[part].m_Node);
+					for (size_t k = 0; k < parts.size(); k++)
+					{
+						if (parts[k].m_Version == version && !isEffect(k))
+						{
+							replacements[k].m_Objects.push_back(object);
+						}
+					}
 				}
 			}
 		}
@@ -483,7 +558,9 @@ namespace shapes
 		}
 
 		const size_t index = (Read<const char*>(part, 0xC) - static_cast<const char*>(partList)) / sizeof(Part);
-		if (index >= match.m_Parts.size() || !match.m_Parts[index].m_CustomModel || match.m_Parts[index].m_CustomModel->m_TexturesLeft > 0)
+		if (index >= match.m_Parts.size() || !match.m_Parts[index].m_CustomModel ||
+			match.m_Parts[index].m_CustomModel->m_TexturesLeft > 0 ||
+			(match.m_Parts[index].m_CustomModel->m_Bends && !opengl::CanBend()))
 		{
 			return nullptr;
 		}
@@ -510,10 +587,39 @@ namespace shapes
 			}
 		}
 
-		if (std::none_of(replacement.m_Objects.begin(), replacement.m_Objects.end(), [](const Object& object) { return object.m_MovesItself; }))
+		const auto areAny = [&](auto are) { return std::any_of(replacement.m_Objects.begin(), replacement.m_Objects.end(), are); };
+		const bool moveThemselves = areAny([](const Object& object) { return object.m_MovesItself; });
+		if (!moveThemselves && !areAny([](const Object& object) { return object.m_Bend && IsDue(object); }))
 		{
 			return;
 		}
+
+		// The game is about to move all of this to where its part is now. What bends or moves by itself doesn't follow that.
+		using namespace DirectX;
+		const auto getNodePlace = [nodes = Read<const char*>(model, 0x3C)](int index)
+		{
+			const float* node = reinterpret_cast<const float*>(nodes + index * 0x34);
+			return XMMATRIX(node[1], node[2], node[3], 0, node[4], node[5], node[6], 0, node[7], node[8], node[9], 0, node[10], node[11], node[12], 1);
+		};
+		const Part& record = *Read<const Part*>(part, 0xC);
+		const XMMATRIX partPlace = XMMatrixTranslation(record.m_Offset[0], record.m_Offset[1], record.m_Offset[2]) * getNodePlace(record.m_Node);
+		const XMMATRIX fromModel = XMMatrixInverse(nullptr, partPlace);
+		for (Object& object : replacement.m_Objects)
+		{
+			if (object.m_Bend && IsDue(object))
+			{
+				XMStoreFloat4x4(&object.m_Placement, fromModel);
+				for (size_t i = 0; i < object.m_Bend->m_Nodes.size(); i++)
+				{
+					XMStoreFloat3x4(&object.m_Bend->m_Bones[i], XMLoadFloat4x4(&object.m_Bend->m_ToNodes[i]) * getNodePlace(object.m_Bend->m_Nodes[i]));
+				}
+			}
+		}
+		if (!moveThemselves)
+		{
+			return;
+		}
+
 		const void* shape = Read<const void*>(model, 0x88);
 		const char* sequences = Read<const char*>(shape, 0x50);
 		const void* const* threads = Read<const void* const*>(model, 0x50); // the animations that run, sorted by importance
@@ -529,13 +635,7 @@ namespace shapes
 			}
 		}
 
-		// The game is about to move all of this to where its part is now. What moves by itself doesn't follow that.
-		using namespace DirectX;
-		const Part& record = *Read<const Part*>(part, 0xC);
-		const float* node = reinterpret_cast<const float*>(Read<const char*>(model, 0x3C) + record.m_Node * 0x34);
-		const XMMATRIX partPlace = XMMatrixTranslation(record.m_Offset[0], record.m_Offset[1], record.m_Offset[2]) *
-			XMMATRIX(node[1], node[2], node[3], 0, node[4], node[5], node[6], 0, node[7], node[8], node[9], 0, node[10], node[11], node[12], 1);
-		const XMMATRIX fromPart = XMLoadFloat4x4(&replacement.m_TopPlacement) * XMMatrixInverse(nullptr, partPlace);
+		const XMMATRIX fromPart = XMLoadFloat4x4(&replacement.m_TopPlacement) * fromModel;
 		const XMMATRIX toGame = XMMatrixRotationX(XM_PIDIV2); // up is Y in a file, and Z in the game
 		for (Object& object : replacement.m_Objects)
 		{
@@ -569,6 +669,14 @@ namespace shapes
 		currentReplacement = nullptr;
 	}
 
+	static void __fastcall RenderModelHook(const void* model, void* unused, void* renderContext)
+	{
+		const bool wereDrawn = areBentDrawn; // in case one model holds another
+		areBentDrawn = false;
+		originalRenderModel(model, unused, renderContext);
+		areBentDrawn = wereDrawn;
+	}
+
 	void AttachHook(void)
 	{
 		// Other versions have different code at this address, so compare the function's first instructions:
@@ -585,6 +693,8 @@ namespace shapes
 		}
 		originalRenderPart = reinterpret_cast<RenderPart>(address);
 		DetourAttach(&(PVOID&)originalRenderPart, RenderPartHook);
+		originalRenderModel = reinterpret_cast<RenderModel>(0x00597640);
+		DetourAttach(&(PVOID&)originalRenderModel, RenderModelHook);
 	}
 
 	void DrawWindow(void)

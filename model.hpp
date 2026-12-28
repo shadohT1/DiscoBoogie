@@ -79,6 +79,14 @@ namespace model
 		};
 	};
 
+	// A bone of a .glb or .gltf file, which bends the objects that are attached to it.
+	struct Bone
+	{
+		std::vector<std::string> m_Names; // its own, then those of what it is attached to
+		DirectX::XMFLOAT4X4 m_Placement{}; // takes a corner from where it is stored to where it is while nothing moves
+	};
+	constexpr size_t mostBones{ 80 }; // of one object, as the graphics card has little room for them
+
 	// The triangles of a piece that come from one object of a .glb or .gltf file.
 	struct ObjectPiece
 	{
@@ -87,6 +95,7 @@ namespace model
 		size_t m_Piece{ 0 };
 		std::vector<std::string> m_Names; // the object's own, then those of the objects it is attached to
 		int m_Joint{ -1 }; // which one of m_Joints it is, or -1 if it is attached to bones
+		std::vector<Bone> m_Bones; // what it bends with, or empty
 	};
 
 	// Where an object of a .glb or .gltf file is, which way it is turned (a quaternion) and how large it is.
@@ -126,7 +135,9 @@ namespace model
 		std::shared_ptr<std::vector<float>> m_Vertices;
 		std::vector<std::vector<float>> m_UVs; // one list for each UV map
 		std::shared_ptr<std::vector<float>> m_Normals;
-		Stored m_Corners; // what was in the three above: all places, then all normals, then each UV map
+		std::vector<float> m_Shares; // if anything bends: the numbers of four bones for each corner, then how much it follows each
+		bool m_Bends{ false };
+		Stored m_Corners; // what was in the four above: all places, then all normals, then each UV map, then all shares
 		size_t m_CornerCount{ 0 };
 		unsigned int m_Buffer{ 0 }; // the graphics card's copy of the corners
 		Scale m_Scale{ 0.1, 0.1, 0.1 };

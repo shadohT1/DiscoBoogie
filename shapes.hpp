@@ -9,6 +9,14 @@
 // with the same name. Only knows the engine of Tribes 1.40 and 1.41.
 namespace shapes
 {
+	// How the bones of an object bend it. Each goes with a node of the game's model.
+	struct Bend
+	{
+		std::vector<int> m_Nodes;
+		std::vector<DirectX::XMFLOAT4X4> m_ToNodes; // from where a corner is stored to the axes of the node
+		std::vector<DirectX::XMFLOAT3X4> m_Bones; // from where a corner is stored to where it is now
+	};
+
 	struct Object
 	{
 		const model::ObjectPiece* m_Piece{ nullptr };
@@ -18,6 +26,7 @@ namespace shapes
 		bool m_IsShown{ true };
 		// Whether the file moves it, in an animation with the name of one of the game's. Otherwise it moves with the part.
 		bool m_MovesItself{ false };
+		std::shared_ptr<Bend> m_Bend; // null if it's stiff
 		DirectX::XMFLOAT4X4 m_Placement{};
 	};
 
@@ -33,6 +42,12 @@ namespace shapes
 
 	// Set while the game draws a part that a file replaces.
 	extern const PartReplacement* currentReplacement;
+
+	// What bends belongs to the whole model instead of one part, and the game leaves out parts that are out of view. So it
+	// is drawn with the first part that isn't, whichever that is.
+	extern bool areBentDrawn;
+
+	bool IsDue(const Object& object);
 
 	// Call inside a Detours transaction. Does nothing if the game isn't a version we know.
 	void AttachHook(void);

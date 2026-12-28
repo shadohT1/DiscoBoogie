@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <functional>
 #include <new>
 #include <span>
 #include <thread>
@@ -178,6 +179,13 @@ namespace model
 			m_Vertices->insert(m_Vertices->end(), uvs.begin(), uvs.end());
 			uvs = std::vector<float>{};
 		}
+		m_Bends = !m_Shares.empty();
+		if (m_Bends)
+		{
+			m_Shares.resize(m_CornerCount * 8);
+			m_Vertices->insert(m_Vertices->end(), m_Shares.begin(), m_Shares.end());
+			m_Shares = std::vector<float>{};
+		}
 		m_Corners.Put(m_Vertices->data(), m_Vertices->size() * sizeof(float));
 		m_Vertices.reset();
 		m_Normals.reset();
@@ -283,12 +291,11 @@ namespace model
 		return placements;
 	}
 
-	// Where one vertex goes: the placements of the bones it is attached to, blended by how strongly it follows each.
-	static Matrix GetVertexPlacement(const std::vector<Matrix>& placements, const cgltf_primitive& primitive, size_t vertex)
+	// The four bones that a vertex is attached to the most, each after how much it follows that one. That adds up to 1.
+	static std::array<std::pair<float, cgltf_uint>, 4> GetShares(const cgltf_primitive& primitive, size_t vertex, size_t boneCount)
 	{
-		Matrix blend{};
-		float total{ 0 };
-		for (int set = 0;; set++) // each set names four more bones
+		std::array<std::pair<float, cgltf_uint>, 8> shares{}; // the most so far, then the next four
+		for (int set = 0;; set++)
 		{
 			const cgltf_accessor* jointSet = cgltf_find_accessor(&primitive, cgltf_attribute_type_joints, set);
 			const cgltf_accessor* weightSet = cgltf_find_accessor(&primitive, cgltf_attribute_type_weights, set);
@@ -301,27 +308,63 @@ namespace model
 			}
 			for (int i = 0; i < 4; i++)
 			{
-				if (joints[i] >= placements.size()) // cgltf_validate doesn't check this
-				{
-					continue;
-				}
-				total += weights[i];
-				for (int k = 0; k < 16; k++)
-				{
-					blend[k] += weights[i] * placements[joints[i]][k];
-				}
+				const bool isBone = weights[i] > 0 && joints[i] < boneCount; // cgltf_validate doesn't check this
+				shares[4 + i] = { isBone ? std::min(weights[i], 1.0f) : 0, isBone ? joints[i] : 0 };
 			}
+			std::sort(shares.begin(), shares.end(), std::greater{});
 		}
 
-		if (!(total > 0)) // not attached to any bone
+		std::array<std::pair<float, cgltf_uint>, 4> most{ shares[0], shares[1], shares[2], shares[3] };
+		const float total = most[0].first + most[1].first + most[2].first + most[3].first;
+		if (total == 0) // not attached to any bone
 		{
-			return placements[0];
+			most[0].first = 1;
+			return most;
 		}
-		for (float& value : blend)
+		for (auto& share : most)
 		{
-			value /= total;
+			share.first /= total;
+		}
+		return most;
+	}
+
+	// Where one vertex goes: the placements of the bones it is attached to, blended by how strongly it follows each.
+	static Matrix GetVertexPlacement(const std::vector<Matrix>& placements, const cgltf_primitive& primitive, size_t vertex)
+	{
+		Matrix blend{};
+		for (const auto& [share, bone] : GetShares(primitive, vertex, placements.size()))
+		{
+			for (int k = 0; k < 16; k++)
+			{
+				blend[k] += share * placements[bone][k];
+			}
 		}
 		return blend;
+	}
+
+	// The name of an object or bone, then those of what it is attached to.
+	static std::vector<std::string> GetNames(const cgltf_node* node)
+	{
+		std::vector<std::string> names;
+		for (; node; node = node->parent)
+		{
+			names.push_back(node->name ? node->name : "");
+		}
+		return names;
+	}
+
+	static std::vector<Bone> ReadBones(const cgltf_skin& skin, const std::vector<Matrix>& placements)
+	{
+		using namespace DirectX;
+		const XMMATRIX toGame = XMMatrixRotationX(XM_PIDIV2); // up is Y in a file, and Z in the game
+		std::vector<Bone> bones;
+		for (size_t i = 0; i < placements.size(); i++)
+		{
+			Bone bone{ GetNames(skin.joints[i]) };
+			XMStoreFloat4x4(&bone.m_Placement, XMMatrixTranspose(toGame) * XMMATRIX{ placements[i].data() } * toGame);
+			bones.push_back(std::move(bone));
+		}
+		return bones;
 	}
 
 	// Finds one of the pictures of a glTF material, if it has that one.
@@ -447,8 +490,8 @@ namespace model
 		return animations;
 	}
 
-	// Loads the shape, colours and animations of a .glb or .gltf file. The shape is as it stands while nothing moves.
-	// ponytail: what is attached to bones stays like that; bend it here from frame to frame once a model needs it
+	// Loads the shape, colours, bones and animations of a .glb or .gltf file. The shape is as it stands while nothing moves,
+	// except for what is attached to bones: that stays straight, and the graphics card bends it.
 	bool CustomModel::LoadGltf(std::string name)
 	{
 		const cgltf_options options{};
@@ -481,7 +524,7 @@ namespace model
 			}
 		}
 
-		const auto addTriangles = [&](const cgltf_primitive& primitive, const std::vector<Matrix>& placements)
+		const auto addTriangles = [&](const cgltf_primitive& primitive, const std::vector<Matrix>& placements, size_t boneCount)
 		{
 			const cgltf_accessor* positions = cgltf_find_accessor(&primitive, cgltf_attribute_type_position, 0);
 			const cgltf_accessor* normals = cgltf_find_accessor(&primitive, cgltf_attribute_type_normal, 0);
@@ -524,6 +567,19 @@ namespace model
 				placement = GetVertexPlacement(placements, primitive, index);
 				const auto placed = place(position, 1);
 				const auto direction = place(normal, 0);
+				if (boneCount > 0)
+				{
+					const auto shares = GetShares(primitive, index, boneCount);
+					m_Shares.resize(m_Vertices->size() / 4 * 8); // whatever is stiff has none
+					for (const auto& share : shares)
+					{
+						m_Shares.push_back(share.second);
+					}
+					for (const auto& share : shares)
+					{
+						m_Shares.push_back(share.first);
+					}
+				}
 				m_Vertices->insert(m_Vertices->end(), { placed[0], placed[1], placed[2], 0.0f });
 				m_Normals->insert(m_Normals->end(), direction.begin(), direction.end());
 				for (size_t map = 0; map < uvs.size(); map++)
@@ -557,18 +613,28 @@ namespace model
 				object.m_Joint = node.skin ? -1 : static_cast<int>(&node - data->nodes);
 				for (const auto& primitive : std::span{ node.mesh->primitives, node.mesh->primitives_count })
 				{
-					if (primitive.material == material)
+					if (primitive.material != material)
 					{
-						addTriangles(primitive, GetPlacements(node));
+						continue;
 					}
+					const auto placements = GetPlacements(node);
+					const size_t boneCount = node.skin ? node.skin->joints_count : 0;
+					if (boneCount > 0 && boneCount <= mostBones)
+					{
+						object.m_Bones = ReadBones(*node.skin, placements);
+						addTriangles(primitive, { Matrix{ 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 } }, boneCount);
+						continue;
+					}
+					if (boneCount > 0)
+					{
+						PLOG_WARNING << "Part of " << name << " won't bend: it has " << boneCount << " bones, and " << mostBones << " is the most";
+					}
+					addTriangles(primitive, placements, 0);
 				}
 				object.m_Count = m_Vertices->size() / 4 - object.m_First;
 				if (object.m_Count > 0)
 				{
-					for (const cgltf_node* named = &node; named; named = named->parent)
-					{
-						object.m_Names.push_back(named->name ? named->name : "");
-					}
+					object.m_Names = GetNames(&node);
 					m_ObjectPieces.push_back(std::move(object));
 				}
 			}

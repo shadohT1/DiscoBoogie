@@ -34,6 +34,8 @@ namespace opengl
 {
 	extern std::atomic<bool> showImGuiMenu;
 
+	bool CanBend(void); // whether the graphics card can draw models with bones
+
 	typedef BOOL(__stdcall* wglSwapBuffers)(int*);
 	extern wglSwapBuffers originalWglSwapBuffers;
 	BOOL __stdcall wglSwapBuffersHook(int* arg1);

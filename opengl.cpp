@@ -59,6 +59,7 @@ namespace opengl
 	static GLint(__stdcall* getUniformLocation)(GLuint program, const char* name){ nullptr };
 	static void(__stdcall* uniform1i)(GLint location, GLint value){ nullptr };
 	static void(__stdcall* uniform1iv)(GLint location, GLsizei count, const GLint* values){ nullptr };
+	static void(__stdcall* uniform4fv)(GLint location, GLsizei count, const GLfloat* values){ nullptr };
 
 	static bool HasExtension(const char* name)
 	{
@@ -96,6 +97,7 @@ namespace opengl
 		find(getUniformLocation, "glGetUniformLocation");
 		find(uniform1i, "glUniform1i");
 		find(uniform1iv, "glUniform1iv");
+		find(uniform4fv, "glUniform4fv");
 		if (!HasExtension("GL_EXT_texture_compression_s3tc") || !bindBuffer || !genBuffers || !deleteBuffers || !bufferData)
 		{
 			compressedTexImage2D = nullptr; // our models can't show, so the game keeps its own
@@ -105,18 +107,35 @@ namespace opengl
 	// Lights our models with the game's own lights, but for every pixel, and with the bumps, shine and glow from the
 	// pictures of a surface. How much light a surface gives back is worked out like Unity's standard material does it.
 	static constexpr char vertexShader[]{ R"(#version 120
+uniform bool bends;
+uniform vec4 bones[240]; // three for each of model::mostBones
 varying vec3 place, direction;
 varying vec2 uv, fogUV;
 varying float opacity;
 
 void main()
 {
-	place = vec3(gl_ModelViewMatrix * gl_Vertex);
-	direction = gl_NormalMatrix * gl_Normal;
+	vec4 corner = gl_Vertex;
+	vec3 normal = gl_Normal;
+	if (bends)
+	{
+		vec4 x = vec4(0.0), y = vec4(0.0), z = vec4(0.0);
+		for (int i = 0; i < 4; i++) // the bones that this corner is attached to, and how much it follows each
+		{
+			int bone = int(gl_MultiTexCoord6[i]) * 3;
+			x += bones[bone] * gl_MultiTexCoord7[i];
+			y += bones[bone + 1] * gl_MultiTexCoord7[i];
+			z += bones[bone + 2] * gl_MultiTexCoord7[i];
+		}
+		corner.xyz = vec3(dot(x, gl_Vertex), dot(y, gl_Vertex), dot(z, gl_Vertex));
+		normal = vec3(dot(x.xyz, gl_Normal), dot(y.xyz, gl_Normal), dot(z.xyz, gl_Normal));
+	}
+	place = vec3(gl_ModelViewMatrix * corner);
+	direction = gl_NormalMatrix * normal;
 	uv = gl_MultiTexCoord0.st;
 	fogUV = gl_MultiTexCoord1.st;
 	opacity = gl_Color.a;
-	gl_Position = ftransform();
+	gl_Position = bends ? gl_ModelViewProjectionMatrix * corner : ftransform();
 })" };
 	static constexpr char fragmentShader[]{ R"(#version 120
 uniform sampler2D colour, bumps, shine, glow, fogColours;
@@ -196,9 +215,18 @@ void main()
 	static GLuint lightProgram{ 0 }; // stays 0 if the driver can't do this
 	static GLint lightsLocation{ 0 };
 	static GLint fogLocation{ 0 };
+	static GLint bendsLocation{ 0 };
+	static GLint bonesLocation{ 0 };
+
+	bool CanBend(void)
+	{
+		return lightProgram != 0;
+	}
 
 	// The texture layers for the pictures of a surface. The game has its own on the first, and effects such as fog after it.
 	static constexpr int textureLayers[model::TextureCount]{ 0, 3, 4, 5 };
+	// The layers whose UVs are the numbers of the bones that a corner is attached to, and how much it follows each.
+	static constexpr int shareLayers[]{ 6, 7 };
 
 	static void PrepareLight(void)
 	{
@@ -242,6 +270,8 @@ void main()
 		useProgram(previousProgram);
 		lightsLocation = getUniformLocation(program, "lights");
 		fogLocation = getUniformLocation(program, "fog");
+		bendsLocation = getUniformLocation(program, "bends");
+		bonesLocation = getUniformLocation(program, "bones");
 		lightProgram = program;
 	}
 
@@ -531,6 +561,14 @@ void main()
 		originalGlVertexPointer(3, GL_FLOAT, VERTEX_POINTER_STRIDE, after(0));
 		originalGlNormalPointer(GL_FLOAT, 0, after(4));
 		originalGlTexCoordPointer(2, GL_FLOAT, 0, after(7 + uvMap * 2));
+		for (int i = 0; customModel.m_Bends && i < 2; i++)
+		{
+			SelectLayer(GL_TEXTURE0 + shareLayers[i]);
+			originalGlEnableClientState(GL_TEXTURE_COORD_ARRAY);
+			originalGlTexCoordPointer(4, GL_FLOAT, 8 * sizeof(float),
+									  static_cast<char*>(after(7 + customModel.m_UVs.size() * 2)) + i * 4 * sizeof(float));
+		}
+		SelectLayer(GL_TEXTURE0);
 		bindBuffer(GL_ARRAY_BUFFER, 0);
 		return true;
 	}
@@ -574,6 +612,7 @@ void main()
 			useProgram(lightProgram);
 			uniform1iv(lightsLocation, 8, lights);
 			uniform1i(fogLocation, !effectUVs.empty() && state.m_Buffer == 0);
+			uniform1i(bendsLocation, false);
 		}
 		else
 		{
@@ -598,17 +637,30 @@ void main()
 		};
 		if (part)
 		{
+			bool isBentDrawn{ false };
 			for (const auto& object : part->m_Objects)
 			{
-				if (object.m_IsShown)
+				if (shapes::IsDue(object))
 				{
+					if (object.m_Bend) // then CanBend said yes
+					{
+						const auto& bones = object.m_Bend->m_Bones;
+						uniform1i(bendsLocation, true);
+						uniform4fv(bonesLocation, bones.size() * 3, &bones[0]._11);
+						isBentDrawn = true;
+					}
 					originalGlPushMatrix();
 					originalGlMultMatrixf(&object.m_Placement._11);
 					applySliders();
 					drawTriangles(object.m_Piece->m_Piece, object.m_Piece->m_First, object.m_Piece->m_Count);
 					originalGlPopMatrix();
+					if (object.m_Bend)
+					{
+						uniform1i(bendsLocation, false);
+					}
 				}
 			}
+			shapes::areBentDrawn |= isBentDrawn;
 			return;
 		}
 		applySliders();
@@ -628,7 +680,7 @@ void main()
 			// The game draws a part once for each of its textures. Everything of ours takes the place of the first time.
 			static const shapes::PartReplacement nothing;
 			shapes::currentReplacement = &nothing;
-			if (!part->m_Objects.empty())
+			if (std::any_of(part->m_Objects.begin(), part->m_Objects.end(), shapes::IsDue))
 			{
 				DrawReplacement(*part->m_CustomModel, first, part);
 			}
