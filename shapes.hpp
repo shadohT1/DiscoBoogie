@@ -16,6 +16,9 @@ namespace shapes
 		int m_Picture{ -1 };
 		int m_PlaceOf{ -1 };
 		bool m_IsShown{ true };
+		// Whether the file moves it, in an animation with the name of one of the game's. Otherwise it moves with the part.
+		bool m_MovesItself{ false };
+		DirectX::XMFLOAT4X4 m_Placement{};
 	};
 
 	// What to draw in place of one part of the game's model.
@@ -23,7 +26,8 @@ namespace shapes
 	{
 		std::shared_ptr<model::CustomModel> m_CustomModel; // null if the game keeps its own part
 		std::vector<Object> m_Objects;
-		DirectX::XMFLOAT4X4 m_Placement{};
+		std::vector<const model::Animation*> m_Animations; // the file's for each of the game's, or null if it has none
+		DirectX::XMFLOAT4X4 m_TopPlacement{}; // undoes the place of the top node
 		size_t m_UVMap{ 0 };
 	};
 

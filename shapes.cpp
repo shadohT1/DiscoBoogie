@@ -167,6 +167,50 @@ namespace shapes
 		return placement;
 	}
 
+	// Where an object of a file is, in the axes of the file. The animations are the ones that run now, the most important
+	// first, each with the moment that it has come to.
+	static DirectX::XMMATRIX GetPlace(const model::CustomModel& customModel, int joint,
+									  const std::vector<std::pair<const model::Animation*, float>>& animations)
+	{
+		using namespace DirectX;
+		XMMATRIX place = XMMatrixIdentity();
+		for (; joint >= 0; joint = customModel.m_Joints[joint].m_Parent)
+		{
+			XMVECTOR form[model::FormCount];
+			for (int i = 0; i < model::FormCount; i++)
+			{
+				form[i] = XMLoadFloat4(&customModel.m_Joints[joint].m_Form[i]);
+			}
+			bool isMoved{ false };
+			for (size_t i = 0; i < animations.size() && !isMoved; i++) // like in the game, only the first that has it moves it
+			{
+				for (const auto& track : animations[i].first->m_Tracks)
+				{
+					if (track.m_Joint != joint)
+					{
+						continue;
+					}
+					const auto& moments = track.m_Moments;
+					const float moment = animations[i].second;
+					const size_t next = std::upper_bound(moments.begin(), moments.end(), moment) - moments.begin();
+					const size_t last = next > 0 ? next - 1 : 0;
+					XMVECTOR value = XMLoadFloat4(&track.m_Values[last]);
+					if (next > 0 && next < moments.size() && !track.m_IsStep)
+					{
+						const XMVECTOR nextValue = XMLoadFloat4(&track.m_Values[next]);
+						const float share = (moment - moments[last]) / (moments[next] - moments[last]);
+						value = track.m_Form == model::Turn ? XMQuaternionSlerp(value, nextValue, share) : XMVectorLerp(value, nextValue, share);
+					}
+					form[track.m_Form] = value;
+					isMoved = true;
+				}
+			}
+			place *= XMMatrixScalingFromVector(form[model::Size]) * XMMatrixRotationQuaternion(form[model::Turn]) *
+				XMMatrixTranslationFromVector(form[model::Shift]);
+		}
+		return place;
+	}
+
 	// Names compare by their letters and digits, so "Barrel_32" and Blender's "barrel 32.001" are the game's "barrel 32".
 	// The number at the end tells which version of the part it is, and can be left out.
 	static std::string GetKey(std::string name, bool withNumber)
@@ -297,6 +341,31 @@ namespace shapes
 		}
 		const auto largest = std::max_element(sizes.begin(), sizes.end(), [](const auto& a, const auto& b) { return a.second < b.second; });
 
+		std::vector<const model::Animation*> animations;
+		for (const Sequence& sequence : shape.m_Sequences)
+		{
+			const auto& text = shape.m_Names.at(sequence.m_Name).m_Text;
+			const auto key = GetKey(std::string(text, strnlen(text, sizeof(text))), true);
+			const auto namesake = std::find_if(customModel->m_Animations.begin(), customModel->m_Animations.end(),
+											   [&](const model::Animation& animation) { return GetKey(animation.m_Name, true) == key; });
+			animations.push_back(namesake != customModel->m_Animations.end() ? &*namesake : nullptr);
+		}
+		const auto movesItself = [&](int joint)
+		{
+			for (; joint >= 0; joint = customModel->m_Joints[joint].m_Parent)
+			{
+				for (const auto* animation : animations)
+				{
+					if (animation && std::any_of(animation->m_Tracks.begin(), animation->m_Tracks.end(),
+												 [&](const model::Track& track) { return track.m_Joint == joint; }))
+					{
+						return true;
+					}
+				}
+			}
+			return false;
+		};
+
 		const auto films = FindFilms(shape);
 		std::vector<PartReplacement> replacements(parts.size());
 		for (const auto& [version, mainPart] : mainParts)
@@ -314,6 +383,7 @@ namespace shapes
 					const auto film = films.find(GetKey(CutExtension(customModel->m_Pieces[piece.m_Piece].m_Material), true));
 					Object object = film != films.end() ? film->second : Object{};
 					object.m_Piece = &piece;
+					object.m_MovesItself = movesItself(piece.m_Joint);
 					object.m_IsShown = object.m_PlaceOf < 0 || std::none_of(objects.begin(), objects.end(), [&](const Object& other)
 					{
 						return other.m_PlaceOf == object.m_PlaceOf && other.m_Picture != object.m_Picture;
@@ -327,7 +397,12 @@ namespace shapes
 			if (parts[i].m_Version != 0 && !isEffect(i))
 			{
 				replacements[i].m_CustomModel = customModel;
-				replacements[i].m_Placement = GetPlacement(shape, shape.m_Parts[i], parts[i].m_Nodes, customModel->m_HasBounds);
+				replacements[i].m_Animations = animations;
+				replacements[i].m_TopPlacement = GetPlacement(shape, Part{}, { parts[i].m_Nodes[0] }, customModel->m_HasBounds);
+				for (Object& object : replacements[i].m_Objects)
+				{
+					object.m_Placement = GetPlacement(shape, shape.m_Parts[i], parts[i].m_Nodes, customModel->m_HasBounds);
+				}
 			}
 		}
 		return replacements;
@@ -427,6 +502,44 @@ namespace shapes
 						object.m_IsShown = object.m_Picture == turn.m_Picture;
 					}
 				}
+			}
+		}
+
+		if (std::none_of(replacement.m_Objects.begin(), replacement.m_Objects.end(), [](const Object& object) { return object.m_MovesItself; }))
+		{
+			return;
+		}
+		const void* shape = Read<const void*>(model, 0x88);
+		const char* sequences = Read<const char*>(shape, 0x50);
+		const void* const* threads = Read<const void* const*>(model, 0x50); // the animations that run, sorted by importance
+		std::vector<std::pair<const model::Animation*, float>> animations;
+		for (int i = 0; i < Read<int>(model, 0x40); i++)
+		{
+			// ponytail: left out while one animation passes into another (3), as only players and vehicles do; blend them for those
+			const char* sequence = Read<const char*>(threads[i], 0x20);
+			const size_t index = (sequence - sequences) / sizeof(Sequence);
+			if (sequence && Read<int>(threads[i], 4) != 3 && index < replacement.m_Animations.size() && replacement.m_Animations[index])
+			{
+				animations.push_back({ replacement.m_Animations[index], Read<float>(threads[i], 0x1C) });
+			}
+		}
+
+		// The game is about to move all of this to where its part is now. What moves by itself doesn't follow that.
+		using namespace DirectX;
+		const Part& record = *Read<const Part*>(part, 0xC);
+		const float* node = reinterpret_cast<const float*>(Read<const char*>(model, 0x3C) + record.m_Node * 0x34);
+		const XMMATRIX partPlace = XMMatrixTranslation(record.m_Offset[0], record.m_Offset[1], record.m_Offset[2]) *
+			XMMATRIX(node[1], node[2], node[3], 0, node[4], node[5], node[6], 0, node[7], node[8], node[9], 0, node[10], node[11], node[12], 1);
+		const XMMATRIX fromPart = XMLoadFloat4x4(&replacement.m_TopPlacement) * XMMatrixInverse(nullptr, partPlace);
+		const XMMATRIX toGame = XMMatrixRotationX(XM_PIDIV2); // up is Y in a file, and Z in the game
+		for (Object& object : replacement.m_Objects)
+		{
+			if (object.m_MovesItself)
+			{
+				const int joint = object.m_Piece->m_Joint;
+				const XMMATRIX atRest = GetPlace(*replacement.m_CustomModel, joint, {}) * toGame;
+				const XMMATRIX now = GetPlace(*replacement.m_CustomModel, joint, animations) * toGame;
+				XMStoreFloat4x4(&object.m_Placement, XMMatrixInverse(nullptr, atRest) * now * fromPart);
 			}
 		}
 	}

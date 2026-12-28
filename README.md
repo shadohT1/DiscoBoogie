@@ -10,6 +10,7 @@ Make a folder named `replacements` beside `Tribes.exe` and put a `.glb` or `.glt
 
 - **Size and place** are the same as those of the game's model while nothing moves.
 - **Objects** move with the part of the game's model that has their name. The number at the end of a part's name stands for a distance and can be left out: `Barrel` fits `barrel 32`, and then serves for every distance. Objects without a match go with the object that they're attached to, or else with the main part.
+- **Own movement:** if the file has an animation with the name of one of the game's, such as `deploy`, the objects that it moves, and those attached to them, move like in the file instead of with their part. It keeps the game's pace, from its first moment to its last. When to show an object is still up to the game's part. In Blender, put the actions of all objects on NLA tracks named `deploy`, and choose the animation mode "NLA Tracks" on export.
 - **Materials** can have a base colour, a normal map, roughness and metalness, and emission, all on the same UV map.
 - **Animated pictures:** some parts change their picture in the game, like the blaster's display from `rpulse01.BMP` to `rpulse09.BMP`. An object whose material is named like one of them, such as `rpulse01`, only shows while that picture has its turn.
 - **Second UV map:** the game switches some parts to another UV map, like the plasma gun's cell while it reloads. The same UV map of the file is used then, if there is one.

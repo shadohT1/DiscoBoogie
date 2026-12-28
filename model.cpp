@@ -339,7 +339,77 @@ namespace model
 		FindPicture(glow, material.emissive_texture, folder);
 	}
 
-	// Loads the shape and colours of a .glb or .gltf file, as it stands without animation.
+	static std::vector<Joint> ReadJoints(const cgltf_data& data)
+	{
+		using namespace DirectX;
+		std::vector<Joint> joints;
+		for (const auto& node : std::span{ data.nodes, data.nodes_count })
+		{
+			XMVECTOR form[FormCount]{
+				XMVectorSet(node.translation[0], node.translation[1], node.translation[2], 0),
+				XMVectorSet(node.rotation[0], node.rotation[1], node.rotation[2], node.rotation[3]),
+				XMVectorSet(node.scale[0], node.scale[1], node.scale[2], 0),
+			};
+			if (node.has_matrix)
+			{
+				XMMatrixDecompose(&form[Size], &form[Turn], &form[Shift], XMMATRIX{ node.matrix });
+			}
+			Joint joint{ node.parent ? static_cast<int>(node.parent - data.nodes) : -1 };
+			for (int i = 0; i < FormCount; i++)
+			{
+				XMStoreFloat4(&joint.m_Form[i], form[i]);
+			}
+			joints.push_back(joint);
+		}
+		return joints;
+	}
+
+	static std::vector<Animation> ReadAnimations(const cgltf_data& data)
+	{
+		std::vector<Animation> animations;
+		for (const auto& source : std::span{ data.animations, data.animations_count })
+		{
+			Animation animation{ source.name ? source.name : "" };
+			float start{ 0 }; // Blender's first picture has number 1, which leaves a gap before it
+			float end{ 0 };
+			for (const auto& channel : std::span{ source.channels, source.channels_count })
+			{
+				const auto& sampler = *channel.sampler;
+				const int form = channel.target_path - cgltf_animation_path_type_translation;
+				if (!channel.target_node || form < Shift || form > Size || sampler.input->count == 0)
+				{
+					continue;
+				}
+				Track track{ static_cast<int>(channel.target_node - data.nodes), form, sampler.interpolation == cgltf_interpolation_type_step };
+				// ponytail: straight lines between the values of a "cubic spline", which come with a slope before and after each
+				const bool isCurved = sampler.interpolation == cgltf_interpolation_type_cubic_spline;
+				for (size_t i = 0; i < sampler.input->count; i++)
+				{
+					float moment{ 0 };
+					DirectX::XMFLOAT4 value{};
+					cgltf_accessor_read_float(sampler.input, i, &moment, 1);
+					cgltf_accessor_read_float(sampler.output, isCurved ? i * 3 + 1 : i, &value.x, 4);
+					track.m_Moments.push_back(moment);
+					track.m_Values.push_back(value);
+				}
+				start = animation.m_Tracks.empty() ? track.m_Moments.front() : std::min(start, track.m_Moments.front());
+				end = std::max(end, track.m_Moments.back());
+				animation.m_Tracks.push_back(std::move(track));
+			}
+			for (auto& track : animation.m_Tracks)
+			{
+				for (float& moment : track.m_Moments)
+				{
+					moment = (moment - start) / (end > start ? end - start : 1);
+				}
+			}
+			animations.push_back(std::move(animation));
+		}
+		return animations;
+	}
+
+	// Loads the shape, colours and animations of a .glb or .gltf file. The shape is as it stands while nothing moves.
+	// ponytail: what is attached to bones stays like that; bend it here from frame to frame once a model needs it
 	bool CustomModel::LoadGltf(std::string name)
 	{
 		const cgltf_options options{};
@@ -445,6 +515,7 @@ namespace model
 				ObjectPiece object;
 				object.m_First = m_Vertices->size() / 4;
 				object.m_Piece = m_Pieces.size();
+				object.m_Joint = node.skin ? -1 : static_cast<int>(&node - data->nodes);
 				for (const auto& primitive : std::span{ node.mesh->primitives, node.mesh->primitives_count })
 				{
 					if (primitive.material == material)
@@ -477,6 +548,8 @@ namespace model
 			// Blender adds .001 and so on to a name that it already has.
 			return node.name && _strnicmp(node.name, "bounds", 6) == 0 && (node.name[6] == '\0' || node.name[6] == '.');
 		});
+		m_Joints = ReadJoints(*data);
+		m_Animations = ReadAnimations(*data);
 		return !m_Pieces.empty();
 	}
 

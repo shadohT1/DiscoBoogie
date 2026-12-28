@@ -519,14 +519,6 @@ void main()
 		originalGlEnableClientState(GL_NORMAL_ARRAY);
 		originalGlNormalPointer(GL_FLOAT, 0, customModel.m_Normals->data());
 
-		if (part)
-		{
-			originalGlMultMatrixf(&part->m_Placement._11);
-		}
-		originalGlScalef(customModel.m_Scale.x, customModel.m_Scale.y, customModel.m_Scale.z);
-		originalGlTranslatef(customModel.m_Translate.x, customModel.m_Translate.y, customModel.m_Translate.z);
-		originalGlRotatef(customModel.m_Rotate.a, customModel.m_Rotate.b, customModel.m_Rotate.c, customModel.m_Rotate.d);
-
 		originalGlEnable(GL_TEXTURE_2D);
 		if (lightProgram != 0)
 		{
@@ -554,17 +546,28 @@ void main()
 			}
 			originalGlDrawArrays(GL_TRIANGLES, firstCorner, cornerCount);
 		};
+		const auto applySliders = [&]
+		{
+			originalGlScalef(customModel.m_Scale.x, customModel.m_Scale.y, customModel.m_Scale.z);
+			originalGlTranslatef(customModel.m_Translate.x, customModel.m_Translate.y, customModel.m_Translate.z);
+			originalGlRotatef(customModel.m_Rotate.a, customModel.m_Rotate.b, customModel.m_Rotate.c, customModel.m_Rotate.d);
+		};
 		if (part)
 		{
 			for (const auto& object : part->m_Objects)
 			{
 				if (object.m_IsShown)
 				{
+					originalGlPushMatrix();
+					originalGlMultMatrixf(&object.m_Placement._11);
+					applySliders();
 					drawTriangles(object.m_Piece->m_Piece, object.m_Piece->m_First, object.m_Piece->m_Count);
+					originalGlPopMatrix();
 				}
 			}
 			return;
 		}
+		applySliders();
 		for (size_t i = 0; i < customModel.m_Pieces.size(); i++)
 		{
 			drawTriangles(i, customModel.m_Pieces[i].m_First, customModel.m_Pieces[i].m_Count);

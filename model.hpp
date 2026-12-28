@@ -5,6 +5,7 @@
 #include <memory>
 #include <string>
 #include <filesystem>
+#include <DirectXMath.h>
 
 namespace model
 {
@@ -72,6 +73,33 @@ namespace model
 		int m_Count{ 0 };
 		size_t m_Piece{ 0 };
 		std::vector<std::string> m_Names; // the object's own, then those of the objects it is attached to
+		int m_Joint{ -1 }; // which one of m_Joints it is, or -1 if it is attached to bones
+	};
+
+	// Where an object of a .glb or .gltf file is, which way it is turned (a quaternion) and how large it is.
+	enum { Shift, Turn, Size, FormCount };
+
+	// An object as something that can move, with where it is while nothing does. That's in what it is attached to.
+	struct Joint
+	{
+		int m_Parent{ -1 };
+		DirectX::XMFLOAT4 m_Form[FormCount]{};
+	};
+
+	// How an animation moves one object. Moments go from 0 to 1, the end of the animation.
+	struct Track
+	{
+		int m_Joint{ 0 };
+		int m_Form{ Shift };
+		bool m_IsStep{ false }; // jumps from one value to the next
+		std::vector<float> m_Moments;
+		std::vector<DirectX::XMFLOAT4> m_Values;
+	};
+
+	struct Animation
+	{
+		std::string m_Name;
+		std::vector<Track> m_Tracks;
 	};
 
 	class CustomModel
@@ -79,6 +107,8 @@ namespace model
 	public:
 		std::vector<Piece> m_Pieces;
 		std::vector<ObjectPiece> m_ObjectPieces; // empty for .obj files
+		std::vector<Joint> m_Joints;
+		std::vector<Animation> m_Animations;
 		bool m_HasBounds{ false }; // TribesToBlender attaches what it imports to an object with this name
 		std::shared_ptr<std::vector<float>> m_Vertices;
 		std::vector<std::vector<float>> m_UVs; // one list for each UV map
