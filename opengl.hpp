@@ -105,6 +105,9 @@ namespace opengl
 	typedef void(__stdcall* glGetIntegerv)(GLenum, GLint*);
 	extern glGetIntegerv originalGlGetIntegerv;
 
+	typedef const GLubyte*(__stdcall* glGetString)(GLenum);
+	extern glGetString originalGlGetString;
+
 	typedef GLboolean(__stdcall* glIsEnabled)(GLenum);
 	extern glIsEnabled originalGlIsEnabled;
 

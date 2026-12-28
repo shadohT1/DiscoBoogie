@@ -4,6 +4,7 @@
 #include "fingerprint.hpp"
 #include <plog/Log.h>
 #include <algorithm>
+#include <cstring>
 #include <format>
 #include "model.hpp"
 #include "shapes.hpp"
@@ -56,6 +57,12 @@ namespace opengl
 	static void(__stdcall* uniform1i)(GLint location, GLint value){ nullptr };
 	static void(__stdcall* uniform1iv)(GLint location, GLsizei count, const GLint* values){ nullptr };
 
+	static bool HasExtension(const char* name)
+	{
+		const auto* extensions = reinterpret_cast<const char*>(originalGlGetString(GL_EXTENSIONS));
+		return extensions && strstr(extensions, name);
+	}
+
 	static void FindExtensions(void)
 	{
 		const auto find = [](auto& function, const char* name)
@@ -83,6 +90,10 @@ namespace opengl
 		find(getUniformLocation, "glGetUniformLocation");
 		find(uniform1i, "glUniform1i");
 		find(uniform1iv, "glUniform1iv");
+		if (!HasExtension("GL_EXT_texture_compression_s3tc"))
+		{
+			compressedTexImage2D = nullptr; // our pictures can't show, so the game keeps its own models
+		}
 	}
 
 	// Lights our models with the game's own lights, but for every pixel, and with the bumps, shine and glow from the
@@ -185,7 +196,8 @@ void main()
 
 	static void PrepareLight(void)
 	{
-		if (!activeTexture || !createShader || !createProgram || !useProgram)
+		// The compressed form of our bumps came with OpenGL 3.0.
+		if (!activeTexture || !createShader || !createProgram || !useProgram || *originalGlGetString(GL_VERSION) < '3')
 		{
 			return;
 		}
@@ -467,8 +479,11 @@ void main()
 		originalGlGenTextures(1, &texture.m_TextureName);
 		originalGlBindTexture(GL_TEXTURE_2D, texture.m_TextureName);
 		originalGlTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-		originalGlTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, 8); // or a gun's barrel turns to mush
-		for (size_t level = 0; compressedTexImage2D && level < texture.m_Levels.size(); level++)
+		if (HasExtension("GL_EXT_texture_filter_anisotropic"))
+		{
+			originalGlTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, 8); // or a gun's barrel turns to mush
+		}
+		for (size_t level = 0; level < texture.m_Levels.size(); level++)
 		{
 			const auto& blocks = texture.m_Levels[level];
 			compressedTexImage2D(GL_TEXTURE_2D, level, texture.m_Format, std::max(texture.m_X >> level, 1),
@@ -561,7 +576,7 @@ void main()
 	{
 		PLOG_VERBOSE << std::format("Mode: {0}, First: {1}, Count: {2}",
 									mode, first, count);
-		if (const auto* part = shapes::currentReplacement)
+		if (const auto* part = compressedTexImage2D ? shapes::currentReplacement : nullptr)
 		{
 			// The game draws a part once for each of its textures. Everything of ours takes the place of the first time.
 			static const shapes::PartReplacement nothing;
@@ -658,7 +673,7 @@ void main()
 			customModel = foundFingerprint ? foundFingerprint->m_CustomModel : nullptr;
 		}
 
-		if (customModel && customModel->m_SucessfullyLoadedModel && customModel->m_TexturesLeft == 0)
+		if (customModel && compressedTexImage2D && customModel->m_SucessfullyLoadedModel && customModel->m_TexturesLeft == 0)
 		{
 			DrawReplacement(*customModel, first);
 		}
@@ -807,6 +822,7 @@ void main()
 	glEnable originalGlEnable{ reinterpret_cast<glEnable>(0) };
 	glDeleteTextures originalGlDeleteTextures{ nullptr };
 	glGetIntegerv originalGlGetIntegerv{ nullptr };
+	glGetString originalGlGetString{ nullptr };
 	glIsEnabled originalGlIsEnabled{ nullptr };
 	glPushClientAttrib originalGlPushClientAttrib{ nullptr };
 	glPopClientAttrib originalGlPopClientAttrib{ nullptr };

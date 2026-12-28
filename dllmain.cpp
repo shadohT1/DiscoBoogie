@@ -103,6 +103,7 @@ DWORD WINAPI OnDLLProcessAttach(LPVOID)
 		opengl::originalGlEnable = reinterpret_cast<opengl::glEnable>(GetProcAddress(moduleOpenGL32, "glEnable"));
 		opengl::originalGlDeleteTextures = reinterpret_cast<opengl::glDeleteTextures>(GetProcAddress(moduleOpenGL32, "glDeleteTextures"));
 		opengl::originalGlGetIntegerv = reinterpret_cast<opengl::glGetIntegerv>(GetProcAddress(moduleOpenGL32, "glGetIntegerv"));
+		opengl::originalGlGetString = reinterpret_cast<opengl::glGetString>(GetProcAddress(moduleOpenGL32, "glGetString"));
 		opengl::originalGlIsEnabled = reinterpret_cast<opengl::glIsEnabled>(GetProcAddress(moduleOpenGL32, "glIsEnabled"));
 		opengl::originalGlPushClientAttrib = reinterpret_cast<opengl::glPushClientAttrib>(GetProcAddress(moduleOpenGL32, "glPushClientAttrib"));
 		opengl::originalGlPopClientAttrib = reinterpret_cast<opengl::glPopClientAttrib>(GetProcAddress(moduleOpenGL32, "glPopClientAttrib"));
