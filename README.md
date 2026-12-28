@@ -14,6 +14,7 @@ Make a folder named `replacements` beside `Tribes.exe` and put a `.glb` or `.glt
 - **Materials** can have a base colour, a normal map, roughness and metalness, and emission, all on the same UV map.
 - **Animated pictures:** some parts change their picture in the game, like the blaster's display from `rpulse01.BMP` to `rpulse09.BMP`. An object whose material is named like one of them, such as `rpulse01`, only shows while that picture has its turn.
 - **Second UV map:** the game switches some parts to another UV map, like the plasma gun's cell while it reloads. The same UV map of the file is used then, if there is one.
+- **Damage:** the burn marks that the game paints on damaged stations, sensors and turrets don't show on your models.
 
 ## Tools
 
