@@ -1,10 +1,14 @@
 #include "shapes.hpp"
 #include <Windows.h>
+#include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <cstring>
 #include <map>
 #include <set>
+#include <stdexcept>
 #include <string>
+#include <unordered_map>
 #include <plog/Log.h>
 #include "Detours/src/detours.h"
 #include "opengl.hpp"
@@ -16,9 +20,12 @@ namespace shapes
 	// first and the second argument is unused.
 	typedef void(__fastcall* RenderPart)(const void* part, void* unused, const void* model, void* renderContext);
 	static RenderPart originalRenderPart{ nullptr };
+	static void* const gameBase = reinterpret_cast<void*>(0x00400000);
 
 	// The parts drawn since the last frame, by file name.
 	static std::map<std::string, std::set<std::string>> drawnParts;
+
+	const PartReplacement* currentReplacement{ nullptr };
 
 	template <typename T>
 	static T Read(const void* object, size_t offset)
@@ -48,6 +55,286 @@ namespace shapes
 		}
 	}
 
+	// The lists that make up a model in the game's memory.
+	struct Node
+	{
+		short m_Name, m_Parent, m_Sequences[2], m_RestingPlace;
+	};
+	struct Place
+	{
+		short m_Turn[4]; // a quaternion, times 32767
+		float m_Shift[3];
+	};
+	struct Name
+	{
+		char m_Text[24];
+	};
+	struct Part
+	{
+		short m_Name, m_Flags;
+		int m_Mesh;
+		short m_Node, m_Unused;
+		float m_Offset[3];
+		short m_Sequences[2];
+	};
+	static_assert(sizeof(Node) == 10 && sizeof(Place) == 20 && sizeof(Name) == 24 && sizeof(Part) == 28);
+
+	struct Shape
+	{
+		std::vector<Node> m_Nodes;
+		std::vector<Place> m_Places;
+		std::vector<Name> m_Names;
+		std::vector<Part> m_Parts;
+	};
+
+	template <typename T>
+	static bool CopyList(const void* shape, size_t offset, std::vector<T>& list)
+	{
+		const int count = Read<int>(shape, offset);
+		if (count < 0 || count > USHRT_MAX)
+		{
+			return false;
+		}
+		list.resize(count);
+		// Unlike an ordinary copy, this doesn't crash if the memory isn't there.
+		return ReadProcessMemory(GetCurrentProcess(), Read<const void*>(shape, offset + 16), list.data(), count * sizeof(T), nullptr);
+	}
+
+	// The nodes that hold a part, from the top of the model down to the part's own.
+	static std::vector<int> GetNodes(const Shape& shape, const Part& part)
+	{
+		std::vector<int> nodes;
+		size_t node = part.m_Node;
+		while (node < shape.m_Nodes.size() && nodes.size() < shape.m_Nodes.size())
+		{
+			nodes.insert(nodes.begin(), node);
+			node = shape.m_Nodes[node].m_Parent;
+		}
+		return nodes;
+	}
+
+	// The game moves whatever is drawn for a part to where the part is. A file has everything in place already, so this
+	// first undoes the place that the part has while nothing moves.
+	static DirectX::XMFLOAT4X4 GetPlacement(const Shape& shape, const Part& part, const std::vector<int>& nodes, bool hasBounds)
+	{
+		using namespace DirectX;
+		XMMATRIX place = XMMatrixTranslation(part.m_Offset[0], part.m_Offset[1], part.m_Offset[2]);
+		// The top node, "bounds", moves the model as a whole. Only files made around an import have that in them.
+		for (size_t i = nodes.size(); i-- > (hasBounds ? 0u : 1u);)
+		{
+			const Place& node = shape.m_Places.at(shape.m_Nodes[nodes[i]].m_RestingPlace);
+			const XMVECTOR turn = XMVectorSet(node.m_Turn[0], node.m_Turn[1], node.m_Turn[2], node.m_Turn[3]) / 32767;
+			place *= XMMatrixRotationQuaternion(XMQuaternionConjugate(turn));
+			place *= XMMatrixTranslation(node.m_Shift[0], node.m_Shift[1], node.m_Shift[2]);
+		}
+
+		XMFLOAT4X4 placement;
+		XMStoreFloat4x4(&placement, XMMatrixInverse(nullptr, place));
+		return placement;
+	}
+
+	// Names compare by their letters and digits, so "Barrel_32" and Blender's "barrel 32.001" are the game's "barrel 32".
+	// The number at the end tells which version of the part it is, and can be left out.
+	static std::string GetKey(std::string name, bool withNumber)
+	{
+		const auto cutNumber = [&](const char* separators)
+		{
+			const size_t separator = name.find_last_not_of("0123456789");
+			if (separator != std::string::npos && separator + 1 < name.size() && strchr(separators, name[separator]))
+			{
+				name.resize(separator);
+			}
+		};
+		cutNumber(".");
+		if (!withNumber)
+		{
+			cutNumber(" _-");
+		}
+
+		std::string key;
+		for (const unsigned char letter : name)
+		{
+			if (isalnum(letter))
+			{
+				key += static_cast<char>(tolower(letter));
+			}
+		}
+		return key;
+	}
+
+	// Shares the objects of a file out over the parts of a model. A model has a version of itself for each distance, each
+	// under a top node of its own. A file can do the same, or have just one that serves for every distance.
+	static std::vector<PartReplacement> ShareOut(const Shape& shape, const std::shared_ptr<model::CustomModel>& customModel)
+	{
+		struct PartInfo
+		{
+			std::vector<int> m_Nodes;
+			int m_Version{ 0 }; // the version's top node, or 0 for the box around the model, which the game never draws
+			std::string m_Keys[2]; // without and with its number
+		};
+		// Parts that start hidden are effects, such as the flashes of a gun. The game keeps its own.
+		const auto isEffect = [&](size_t part) { return (shape.m_Parts[part].m_Flags & 1) != 0; };
+		std::vector<PartInfo> parts;
+		std::map<int, size_t> mainParts; // the part of each version that is nearest to the top
+		for (const Part& part : shape.m_Parts)
+		{
+			const Name& name = shape.m_Names.at(part.m_Name);
+			const std::string text(name.m_Text, strnlen(name.m_Text, sizeof(name.m_Text)));
+			PartInfo info{ GetNodes(shape, part) };
+			info.m_Version = info.m_Nodes.size() > 1 ? info.m_Nodes[1] : 0;
+			info.m_Keys[0] = GetKey(text, false);
+			info.m_Keys[1] = GetKey(text, true);
+			if (info.m_Version != 0 && !isEffect(parts.size()))
+			{
+				size_t& mainPart = mainParts.try_emplace(info.m_Version, parts.size()).first->second;
+				if (mainPart < parts.size() && info.m_Nodes.size() < parts[mainPart].m_Nodes.size())
+				{
+					mainPart = parts.size();
+				}
+			}
+			parts.push_back(std::move(info));
+		}
+
+		// The part with the name of an object or, if there is none, of the nearest object that it is attached to.
+		const auto findPart = [&](const model::ObjectPiece& object, bool withNumber, int version)
+		{
+			for (const auto& name : object.m_Names)
+			{
+				for (const bool exact : { true, withNumber })
+				{
+					const auto key = GetKey(name, exact);
+					for (size_t i = 0; i < parts.size(); i++)
+					{
+						if (parts[i].m_Keys[exact] == key && parts[i].m_Version != 0 && (version == 0 || parts[i].m_Version == version))
+						{
+							return i;
+						}
+					}
+				}
+			}
+			return parts.size();
+		};
+
+		std::vector<int> versions; // the version that each object is made for, 0 if its name doesn't tell, or -1 for none
+		std::map<int, int> sizes; // how much the file has for each version
+		for (const auto& object : customModel->m_ObjectPieces)
+		{
+			const size_t match = findPart(object, true, 0);
+			const size_t namesake = findPart(object, false, 0);
+			versions.push_back(match < parts.size() ? parts[match].m_Version : 0);
+			if (namesake < parts.size() && isEffect(namesake))
+			{
+				versions.back() = -1;
+			}
+			else if (versions.back() != 0)
+			{
+				sizes[versions.back()] += object.m_Count;
+			}
+		}
+		const auto largest = std::max_element(sizes.begin(), sizes.end(), [](const auto& a, const auto& b) { return a.second < b.second; });
+
+		std::vector<PartReplacement> replacements(parts.size());
+		for (const auto& [version, mainPart] : mainParts)
+		{
+			const int source = sizes.empty() || sizes.count(version) ? version : largest->first;
+			for (size_t i = 0; i < versions.size(); i++)
+			{
+				if (versions[i] == 0 || versions[i] == source)
+				{
+					const auto& object = customModel->m_ObjectPieces[i];
+					const size_t match = findPart(object, false, version);
+					replacements[match < parts.size() ? match : mainPart].m_Objects.push_back(&object);
+				}
+			}
+		}
+		for (size_t i = 0; i < parts.size(); i++)
+		{
+			if (parts[i].m_Version != 0 && !isEffect(i))
+			{
+				replacements[i].m_CustomModel = customModel;
+				replacements[i].m_Placement = GetPlacement(shape, shape.m_Parts[i], parts[i].m_Nodes, customModel->m_HasBounds);
+			}
+		}
+		return replacements;
+	}
+
+	// The .glb or .gltf file that is named like a model: chaingun.glb for chaingun.DTS.
+	static std::shared_ptr<model::CustomModel> FindFile(const std::string& shapeName)
+	{
+		const auto cutExtension = [](const std::string& name) { return name.substr(0, name.rfind('.')); };
+		for (const auto& customModel : model::customModels)
+		{
+			if (!customModel->m_ObjectPieces.empty() &&
+				_stricmp(cutExtension(customModel->m_FileName).c_str(), cutExtension(shapeName).c_str()) == 0)
+			{
+				return customModel;
+			}
+		}
+		return nullptr;
+	}
+
+	// With other settings, or without OpenGL, the game doesn't draw its models in a way that we can replace.
+	static bool CanReplace(void)
+	{
+		return Read<bool>(gameBase, 0x301318) && // the driver has vertex arrays
+			Read<bool>(gameBase, 0x2C712C) && // $pref::OpenGL::useMultiTexturing
+			Read<int>(gameBase, 0x2C7130) <= 0 && // $pref::OpenGL::singlePassThreshold
+			wglGetCurrentContext() != nullptr;
+	}
+
+	static const PartReplacement* FindReplacement(const void* part, const void* model)
+	{
+		if (model::customModels.empty() || !CanReplace())
+		{
+			return nullptr;
+		}
+
+		// Sharing out takes a while, so remember the result for as long as the game has the same model in the same place.
+		struct Match
+		{
+			const void* m_File{ nullptr };
+			const void* m_PartList{ nullptr };
+			int m_PartCount{ 0 };
+			std::vector<PartReplacement> m_Parts;
+		};
+		static std::unordered_map<const void*, Match> matches;
+
+		const void* shape = Read<const void*>(model, 0x88);
+		const void* file = Read<const void*>(model, 0x94);
+		const void* partList = Read<const void*>(shape, 0xC8);
+		const int partCount = Read<int>(shape, 0xB8);
+		Match& match = matches[shape];
+		if (match.m_File != file || match.m_PartList != partList || match.m_PartCount != partCount)
+		{
+			char fileName[64];
+			char partName[25];
+			if (!ReadNames(part, model, fileName, partName))
+			{
+				return nullptr;
+			}
+			match = { file, partList, partCount };
+			const auto customModel = FindFile(fileName);
+			Shape copy;
+			if (customModel && CopyList(shape, 0x2C, copy.m_Nodes) && CopyList(shape, 0x90, copy.m_Places) &&
+				CopyList(shape, 0xA4, copy.m_Names) && CopyList(shape, 0xB8, copy.m_Parts))
+			{
+				try
+				{
+					match.m_Parts = ShareOut(copy, customModel);
+				}
+				catch (const std::out_of_range&)
+				{
+					PLOG_ERROR << "Left " << fileName << " alone: its parts don't fit together";
+				}
+			}
+		}
+
+		const size_t index = (Read<const char*>(part, 0xC) - static_cast<const char*>(partList)) / sizeof(Part);
+		return index < match.m_Parts.size() && match.m_Parts[index].m_CustomModel ? &match.m_Parts[index] : nullptr;
+	}
+
+	// ponytail: a file only shows when the game draws the part it replaces, so a much larger one can vanish at the edge of the
+	// screen. If that shows, draw from here instead, which then has to set up fog and the rest of OpenGL's state itself.
 	static void __fastcall RenderPartHook(const void* part, void* unused, const void* model, void* renderContext)
 	{
 		char fileName[64];
@@ -56,7 +343,9 @@ namespace shapes
 		{
 			drawnParts[fileName].insert(partName);
 		}
+		currentReplacement = FindReplacement(part, model);
 		originalRenderPart(part, unused, model, renderContext);
+		currentReplacement = nullptr;
 	}
 
 	void AttachHook(void)
@@ -65,7 +354,6 @@ namespace shapes
 		// sub esp, 0C0h; cmp byte ptr [ecx+18h], 0; mov [esp+4Ch], ecx
 		static const unsigned char expected[]{ 0x81, 0xEC, 0xC0, 0, 0, 0, 0x80, 0x79, 0x18, 0, 0x89, 0x4C, 0x24, 0x4C };
 		void* const address = reinterpret_cast<void*>(0x00595810);
-		void* const gameBase = reinterpret_cast<void*>(0x00400000);
 
 		MEMORY_BASIC_INFORMATION memory{};
 		VirtualQuery(address, &memory, sizeof(memory));
@@ -88,9 +376,16 @@ namespace shapes
 		{
 			ImGui::TextUnformatted("Needs Tribes 1.40 or 1.41.");
 		}
+		else if (!CanReplace())
+		{
+			ImGui::TextWrapped("Can't swap models, because $pref::OpenGL::useMultiTexturing isn't True or "
+							   "$pref::OpenGL::singlePassThreshold isn't 0.");
+		}
 		for (const auto& [fileName, partNames] : drawnParts)
 		{
-			if (ImGui::CollapsingHeader(fileName.c_str()))
+			const auto customModel = FindFile(fileName);
+			const auto title = customModel ? fileName + " -> " + customModel->m_FileName : fileName;
+			if (ImGui::CollapsingHeader(title.c_str()))
 			{
 				for (const auto& partName : partNames)
 				{

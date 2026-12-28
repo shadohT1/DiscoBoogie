@@ -359,12 +359,24 @@ namespace model
 				{
 					continue;
 				}
+				ObjectPiece object;
+				object.m_First = m_Vertices->size() / 4;
+				object.m_Piece = m_Pieces.size();
 				for (const auto& primitive : std::span{ node.mesh->primitives, node.mesh->primitives_count })
 				{
 					if (primitive.material == material)
 					{
 						addTriangles(primitive, GetPlacements(node));
 					}
+				}
+				object.m_Count = m_Vertices->size() / 4 - object.m_First;
+				if (object.m_Count > 0)
+				{
+					for (const cgltf_node* named = &node; named; named = named->parent)
+					{
+						object.m_Names.push_back(named->name ? named->name : "");
+					}
+					m_ObjectPieces.push_back(std::move(object));
 				}
 			}
 			piece.m_Count = m_Vertices->size() / 4 - piece.m_First;
@@ -374,6 +386,11 @@ namespace model
 				m_Pieces.push_back(std::move(piece));
 			}
 		}
+		m_HasBounds = std::any_of(data->nodes, data->nodes + data->nodes_count, [](const cgltf_node& node)
+		{
+			// Blender adds .001 and so on to a name that it already has.
+			return node.name && _strnicmp(node.name, "bounds", 6) == 0 && (node.name[6] == '\0' || node.name[6] == '.');
+		});
 		return !m_Pieces.empty();
 	}
 

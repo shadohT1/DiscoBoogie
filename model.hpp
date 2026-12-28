@@ -49,10 +49,21 @@ namespace model
 		Texture m_Texture;
 	};
 
+	// The triangles of a piece that come from one object of a .glb or .gltf file.
+	struct ObjectPiece
+	{
+		int m_First{ 0 };
+		int m_Count{ 0 };
+		size_t m_Piece{ 0 };
+		std::vector<std::string> m_Names; // the object's own, then those of the objects it is attached to
+	};
+
 	class CustomModel
 	{
 	public:
 		std::vector<Piece> m_Pieces;
+		std::vector<ObjectPiece> m_ObjectPieces; // empty for .obj files
+		bool m_HasBounds{ false }; // TribesToBlender attaches what it imports to an object with this name
 		std::shared_ptr<std::vector<float>> m_Vertices;
 		std::shared_ptr<std::vector<float>> m_UVs;
 		std::shared_ptr<std::vector<float>> m_Normals;

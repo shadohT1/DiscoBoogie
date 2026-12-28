@@ -75,6 +75,7 @@ namespace opengl
 	struct ScopedGLState
 	{
 		GLint m_LockedFirst{ 0 }, m_LockedCount{ 0 };
+		const GLint m_Buffer{ GetSelectedBuffer() };
 
 		ScopedGLState()
 		{
@@ -89,6 +90,10 @@ namespace opengl
 				unlockArrays();
 			}
 			originalGlPushClientAttrib(GL_CLIENT_VERTEX_ARRAY_BIT);
+			if (m_Buffer != 0) // what we draw is in memory
+			{
+				bindBuffer(GL_ARRAY_BUFFER, 0);
+			}
 			originalGlPushAttrib(GL_CURRENT_BIT | GL_ENABLE_BIT | GL_TEXTURE_BIT | GL_TRANSFORM_BIT);
 			originalGlMatrixMode(GL_MODELVIEW);
 			originalGlPushMatrix();
@@ -98,6 +103,10 @@ namespace opengl
 			originalGlPopMatrix();
 			originalGlPopAttrib();
 			originalGlPopClientAttrib();
+			if (m_Buffer != 0)
+			{
+				bindBuffer(GL_ARRAY_BUFFER, m_Buffer);
+			}
 			if (m_LockedCount > 0)
 			{
 				lockArrays(m_LockedFirst, m_LockedCount);
@@ -242,7 +251,8 @@ namespace opengl
 		return originalWglSwapBuffers(arg1);
 	}
 
-	static void DrawReplacement(const model::CustomModel& customModel, int first)
+	// Draws a whole model or, given a part, the objects that take the place of that part.
+	static void DrawReplacement(const model::CustomModel& customModel, int first, const shapes::PartReplacement* part = nullptr)
 	{
 		ScopedGLState state;
 
@@ -251,10 +261,15 @@ namespace opengl
 		{
 			SelectLayer(GL_TEXTURE1 + i);
 			originalGlDisableClientState(GL_TEXTURE_COORD_ARRAY);
-			multiTexCoord2fv(GL_TEXTURE1 + i, effectUVs[i] + first * TEXCOORD_POINTER_SIZE);
+			if (state.m_Buffer == 0)
+			{
+				multiTexCoord2fv(GL_TEXTURE1 + i, effectUVs[i] + first * TEXCOORD_POINTER_SIZE);
+			}
 		}
 		SelectLayer(GL_TEXTURE0);
 
+		// The game leaves out faces that are turned away by itself. TangerineTrees lets OpenGL do it, for the original's.
+		originalGlDisable(GL_CULL_FACE);
 		originalGlDisableClientState(GL_COLOR_ARRAY);
 		originalGlEnableClientState(GL_VERTEX_ARRAY);
 		originalGlVertexPointer(3, GL_FLOAT, VERTEX_POINTER_STRIDE, customModel.m_Vertices->data());
@@ -263,19 +278,35 @@ namespace opengl
 		originalGlEnableClientState(GL_NORMAL_ARRAY);
 		originalGlNormalPointer(GL_FLOAT, 0, customModel.m_Normals->data());
 
+		if (part)
+		{
+			originalGlMultMatrixf(&part->m_Placement._11);
+		}
 		originalGlScalef(customModel.m_Scale.x, customModel.m_Scale.y, customModel.m_Scale.z);
 		originalGlTranslatef(customModel.m_Translate.x, customModel.m_Translate.y, customModel.m_Translate.z);
 		originalGlRotatef(customModel.m_Rotate.a, customModel.m_Rotate.b, customModel.m_Rotate.c, customModel.m_Rotate.d);
 
 		originalGlEnable(GL_TEXTURE_2D);
 		originalGlTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
-		for (const auto& piece : customModel.m_Pieces)
+		const auto drawTriangles = [](const model::Texture& texture, int firstCorner, int cornerCount)
 		{
-			originalGlBindTexture(GL_TEXTURE_2D, piece.m_Texture.m_TextureName);
+			originalGlBindTexture(GL_TEXTURE_2D, texture.m_TextureName);
 			originalGlTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
 			originalGlTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 
-			originalGlDrawArrays(GL_TRIANGLES, piece.m_First, piece.m_Count);
+			originalGlDrawArrays(GL_TRIANGLES, firstCorner, cornerCount);
+		};
+		if (part)
+		{
+			for (const auto* object : part->m_Objects)
+			{
+				drawTriangles(customModel.m_Pieces[object->m_Piece].m_Texture, object->m_First, object->m_Count);
+			}
+			return;
+		}
+		for (const auto& piece : customModel.m_Pieces)
+		{
+			drawTriangles(piece.m_Texture, piece.m_First, piece.m_Count);
 		}
 	}
 
@@ -284,6 +315,19 @@ namespace opengl
 	{
 		PLOG_VERBOSE << std::format("Mode: {0}, First: {1}, Count: {2}",
 									mode, first, count);
+		if (const auto* part = shapes::currentReplacement)
+		{
+			// The game draws a part once for each of its textures. Everything of ours takes the place of the first time.
+			static const shapes::PartReplacement nothing;
+			shapes::currentReplacement = &nothing;
+			if (!part->m_Objects.empty())
+			{
+				DrawReplacement(*part->m_CustomModel, first, part);
+			}
+			ForgetUVs();
+			return;
+		}
+
 		bool drawOriginal{ true };
 #ifdef _DEBUG
 		if (first >= 0 && count > 0 &&
@@ -537,6 +581,7 @@ namespace opengl
 	glMatrixMode originalGlMatrixMode{ nullptr };
 	glPushMatrix originalGlPushMatrix{ nullptr };
 	glPopMatrix originalGlPopMatrix{ nullptr };
+	glMultMatrixf originalGlMultMatrixf{ nullptr };
 	glDisable originalGlDisable{ nullptr };
 
 }

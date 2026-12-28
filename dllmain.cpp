@@ -112,6 +112,7 @@ DWORD WINAPI OnDLLProcessAttach(LPVOID)
 		opengl::originalGlMatrixMode = reinterpret_cast<opengl::glMatrixMode>(GetProcAddress(moduleOpenGL32, "glMatrixMode"));
 		opengl::originalGlPushMatrix = reinterpret_cast<opengl::glPushMatrix>(GetProcAddress(moduleOpenGL32, "glPushMatrix"));
 		opengl::originalGlPopMatrix = reinterpret_cast<opengl::glPopMatrix>(GetProcAddress(moduleOpenGL32, "glPopMatrix"));
+		opengl::originalGlMultMatrixf = reinterpret_cast<opengl::glMultMatrixf>(GetProcAddress(moduleOpenGL32, "glMultMatrixf"));
 		opengl::originalGlDisable = reinterpret_cast<opengl::glDisable>(GetProcAddress(moduleOpenGL32, "glDisable"));
 	}
 	else
