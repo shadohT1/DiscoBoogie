@@ -24,6 +24,9 @@ namespace shapes
 		int m_Picture{ -1 };
 		int m_PlaceOf{ -1 };
 		bool m_IsShown{ true };
+		// If its colour depends on the skin that the game shows: the game's picture that tells which, and what goes with that.
+		int m_SkinOf{ -1 };
+		size_t m_Colour{ model::Colour };
 		// Whether the file moves it, in an animation with the name of one of the game's. Otherwise it moves with the part.
 		bool m_MovesItself{ false };
 		std::shared_ptr<Bend> m_Bend; // null if it's stiff

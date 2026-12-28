@@ -50,6 +50,7 @@ namespace model
 		float m_Tint[3]{ 1, 1, 1 };
 		bool m_IgnoreAlpha{ true };
 		bool m_IsBumpMap{ false };
+		std::string m_Skin; // the game's name for a skin, such as blue.marmor, if this is only for that one
 
 		// The picture in a form that graphics cards use themselves, and smaller and smaller copies of it for farther away.
 		// The game asks for all of its pictures again whenever you leave the full screen or come back. These only have to
@@ -71,12 +72,12 @@ namespace model
 		int m_First{ 0 };
 		int m_Count{ 0 };
 		std::string m_Material;
-		Texture m_Textures[TextureCount]{
+		std::vector<Texture> m_Textures{
 			{ .m_IgnoreAlpha = false },
 			{ .m_IsBumpMap = true },
 			{ .m_Tint{ 1, 1, 0 } }, // as rough as can be, and no metal
 			{ .m_Tint{ 0, 0, 0 } }, // dark by itself
-		};
+		}; // then its colours for other skins, if there are any
 	};
 
 	// A bone of a .glb or .gltf file, which bends the objects that are attached to it.
@@ -155,6 +156,10 @@ namespace model
 	};
 
 	extern std::vector<std::shared_ptr<CustomModel>> customModels;
+
+	// The game puts a skin on by showing blue.marmor in place of base.marmor, and so on. Pictures with such names do the
+	// same for a surface whose material has the name of the base one.
+	bool IsSkinOf(const std::string& picture, const std::string& material);
 
 	void Initialise(void);
 }

@@ -260,6 +260,17 @@ namespace shapes
 		return name.substr(0, name.rfind('.'));
 	}
 
+	static std::string GetPictureName(const Material& picture)
+	{
+		std::string name(picture.m_FileName, strnlen(picture.m_FileName, sizeof(picture.m_FileName)));
+		if (name.size() > 4 && name.starts_with("_d") && name[3] == '_')
+		{
+			// The game calls a picture that it has drawn damage on _d1_, _d2_ or _d3_ and the old name.
+			name.erase(0, 4);
+		}
+		return CutExtension(name);
+	}
+
 	// The pictures of a model that take turns, by name.
 	static std::map<std::string, Object> FindFilms(const Shape& shape)
 	{
@@ -275,14 +286,7 @@ namespace shapes
 					const int placeOf = key.m_PlaceOf & 0xFFF;
 					for (const int picture : { placeOf, static_cast<int>(key.m_Picture) })
 					{
-						const auto& fileName = shape.m_Materials.at(picture).m_FileName;
-						std::string name(fileName, strnlen(fileName, sizeof(fileName)));
-						if (name.size() > 4 && name.starts_with("_d") && name[3] == '_')
-						{
-							// The game calls a picture that it has drawn damage on _d1_, _d2_ or _d3_ and the old name.
-							name.erase(0, 4);
-						}
-						films[GetKey(CutExtension(name), true)] = { nullptr, picture, placeOf };
+						films[GetKey(GetPictureName(shape.m_Materials.at(picture)), true)] = { nullptr, picture, placeOf };
 					}
 				}
 			}
@@ -456,6 +460,15 @@ namespace shapes
 					{
 						return other.m_PlaceOf == object.m_PlaceOf && other.m_Picture != object.m_Picture;
 					});
+					const auto& surface = customModel->m_Pieces[piece.m_Piece];
+					const auto skin = std::find_if(shape.m_Materials.begin(), shape.m_Materials.end(), [&](const Material& picture)
+					{
+						return model::IsSkinOf(GetPictureName(picture), surface.m_Material);
+					});
+					if (surface.m_Textures.size() > model::TextureCount && skin != shape.m_Materials.end())
+					{
+						object.m_SkinOf = static_cast<int>(skin - shape.m_Materials.begin());
+					}
 					if (piece.m_Bones.empty())
 					{
 						objects.push_back(object);
@@ -584,6 +597,20 @@ namespace shapes
 						object.m_IsShown = object.m_Picture == turn.m_Picture;
 					}
 				}
+			}
+		}
+
+		// Players of all teams share the same model, but each has a list of its own with the pictures of their skin.
+		for (Object& object : replacement.m_Objects)
+		{
+			if (object.m_SkinOf >= 0 && IsDue(object))
+			{
+				const auto* pictures = Read<const Material*>(Read<const void*>(model, 0x8C), 0x20);
+				const auto name = GetPictureName(pictures[object.m_SkinOf]);
+				const auto& textures = replacement.m_CustomModel->m_Pieces[object.m_Piece->m_Piece].m_Textures;
+				const auto skin = std::find_if(textures.begin() + model::TextureCount, textures.end(),
+											   [&](const model::Texture& texture) { return _stricmp(texture.m_Skin.c_str(), name.c_str()) == 0; });
+				object.m_Colour = skin != textures.end() ? skin - textures.begin() : model::Colour;
 			}
 		}
 

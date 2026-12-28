@@ -619,13 +619,13 @@ void main()
 			originalGlTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
 		}
 
-		const auto drawTriangles = [&](size_t pieceIndex, int firstCorner, int cornerCount)
+		const auto drawTriangles = [&](size_t pieceIndex, int firstCorner, int cornerCount, size_t colour)
 		{
 			auto& textures = customModel.m_Pieces[pieceIndex].m_Textures;
 			for (int i = lightProgram != 0 ? model::TextureCount : 1; i-- > 0;)
 			{
 				SelectLayer(GL_TEXTURE0 + textureLayers[i]);
-				BindTexture(textures[i]);
+				BindTexture(textures[i == model::Colour ? colour : i]);
 			}
 			originalGlDrawArrays(GL_TRIANGLES, firstCorner, cornerCount);
 		};
@@ -652,7 +652,7 @@ void main()
 					originalGlPushMatrix();
 					originalGlMultMatrixf(&object.m_Placement._11);
 					applySliders();
-					drawTriangles(object.m_Piece->m_Piece, object.m_Piece->m_First, object.m_Piece->m_Count);
+					drawTriangles(object.m_Piece->m_Piece, object.m_Piece->m_First, object.m_Piece->m_Count, object.m_Colour);
 					originalGlPopMatrix();
 					if (object.m_Bend)
 					{
@@ -666,7 +666,7 @@ void main()
 		applySliders();
 		for (size_t i = 0; i < customModel.m_Pieces.size(); i++)
 		{
-			drawTriangles(i, customModel.m_Pieces[i].m_First, customModel.m_Pieces[i].m_Count);
+			drawTriangles(i, customModel.m_Pieces[i].m_First, customModel.m_Pieces[i].m_Count, model::Colour);
 		}
 	}
 

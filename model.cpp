@@ -403,7 +403,9 @@ namespace model
 
 	static void ReadMaterial(Piece& piece, const cgltf_material& material, const std::string& folder)
 	{
-		auto& [colour, bumps, shine, glow] = piece.m_Textures;
+		auto& colour = piece.m_Textures[Colour];
+		auto& shine = piece.m_Textures[Shine];
+		auto& glow = piece.m_Textures[Glow];
 		const auto& surface = material.pbr_metallic_roughness;
 		piece.m_Material = material.name ? material.name : "";
 		for (int channel = 0; channel < 3; channel++)
@@ -416,7 +418,7 @@ namespace model
 		shine.m_Tint[2] = std::clamp(surface.metallic_factor, 0.0f, 1.0f);
 		colour.m_IgnoreAlpha = material.alpha_mode == cgltf_alpha_mode_opaque;
 		FindPicture(colour, surface.base_color_texture, folder);
-		FindPicture(bumps, material.normal_texture, folder);
+		FindPicture(piece.m_Textures[Bumps], material.normal_texture, folder);
 		FindPicture(shine, surface.metallic_roughness_texture, folder);
 		FindPicture(glow, material.emissive_texture, folder);
 	}
@@ -658,6 +660,34 @@ namespace model
 		return !m_Pieces.empty();
 	}
 
+	bool IsSkinOf(const std::string& picture, const std::string& material)
+	{
+		const size_t dot = picture.find('.');
+		return dot != std::string::npos && _stricmp(material.c_str(), ("base" + picture.substr(dot)).c_str()) == 0;
+	}
+
+	static void FindSkins(const std::vector<std::string>& pictures)
+	{
+		for (const auto& customModel : customModels)
+		{
+			for (auto& piece : customModel->m_Pieces)
+			{
+				for (const auto& picture : pictures)
+				{
+					const auto name = std::filesystem::path(picture).stem().string();
+					if (IsSkinOf(name, piece.m_Material))
+					{
+						Texture skin = piece.m_Textures[Colour]; // for its tint
+						skin.m_FileName = picture;
+						skin.m_FileData.clear();
+						skin.m_Skin = name;
+						piece.m_Textures.push_back(std::move(skin));
+					}
+				}
+			}
+		}
+	}
+
 	// Compresses the pictures of all models while the game goes on, as that takes a second or two.
 	static void CompressTextures(void)
 	{
@@ -704,16 +734,24 @@ namespace model
 
 	void Initialise(void)
 	{
+		std::vector<std::string> pictures;
 		std::error_code error;
 		std::filesystem::directory_iterator file{ GetReplacementsFolder(), error };
 		for (; !error && file != std::filesystem::directory_iterator{}; file.increment(error))
 		{
-			if (!HasExtension(file->path(), L".obj") && !HasExtension(file->path(), L".glb") && !HasExtension(file->path(), L".gltf"))
+			const bool isPicture = HasExtension(file->path(), L".png") || HasExtension(file->path(), L".jpg");
+			if (!isPicture && !HasExtension(file->path(), L".obj") && !HasExtension(file->path(), L".glb") &&
+				!HasExtension(file->path(), L".gltf"))
 			{
 				continue;
 			}
 			try
 			{
+				if (isPicture)
+				{
+					pictures.push_back(file->path().string());
+					continue;
+				}
 				auto customModel = std::make_shared<CustomModel>(file->path().filename().string());
 				if (customModel->m_SucessfullyLoadedModel)
 				{
@@ -722,13 +760,14 @@ namespace model
 			}
 			catch (const std::exception& exception) // such as a file name that the system code page can't represent
 			{
-				PLOG_ERROR << "Skipped a model: " << exception.what();
+				PLOG_ERROR << "Skipped a file: " << exception.what();
 			}
 		}
 		if (error)
 		{
 			PLOG_ERROR << "Could not read the replacements folder: " << error.message();
 		}
+		FindSkins(pictures);
 		CompressTextures();
 	}
 }
