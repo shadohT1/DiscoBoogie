@@ -72,6 +72,7 @@ namespace model
 		int m_First{ 0 };
 		int m_Count{ 0 };
 		std::string m_Material;
+		float m_Cutoff{ 0 }; // a spot whose alpha is less than this doesn't show at all, such as between hairs
 		std::vector<Texture> m_Textures{
 			{ .m_IgnoreAlpha = false },
 			{ .m_IsBumpMap = true },

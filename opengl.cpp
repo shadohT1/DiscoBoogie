@@ -57,6 +57,7 @@ namespace opengl
 	static void(__stdcall* deleteProgram)(GLuint program){ nullptr };
 	static void(__stdcall* useProgram)(GLuint program){ nullptr };
 	static GLint(__stdcall* getUniformLocation)(GLuint program, const char* name){ nullptr };
+	static void(__stdcall* uniform1f)(GLint location, GLfloat value){ nullptr };
 	static void(__stdcall* uniform1i)(GLint location, GLint value){ nullptr };
 	static void(__stdcall* uniform1iv)(GLint location, GLsizei count, const GLint* values){ nullptr };
 	static void(__stdcall* uniform4fv)(GLint location, GLsizei count, const GLfloat* values){ nullptr };
@@ -95,6 +96,7 @@ namespace opengl
 		find(deleteProgram, "glDeleteProgram");
 		find(useProgram, "glUseProgram");
 		find(getUniformLocation, "glGetUniformLocation");
+		find(uniform1f, "glUniform1f");
 		find(uniform1i, "glUniform1i");
 		find(uniform1iv, "glUniform1iv");
 		find(uniform4fv, "glUniform4fv");
@@ -141,6 +143,7 @@ void main()
 uniform sampler2D colour, bumps, shine, glow, fogColours;
 uniform bool lights[8];
 uniform bool fog;
+uniform float cutoff;
 varying vec3 place, direction;
 varying vec2 uv, fogUV;
 varying float opacity;
@@ -208,6 +211,10 @@ void main()
 	vec3 plain = mix(0.96 * fromScreen(clamp(light, 0.0, 1.0)), fromScreen(ambient), metal);
 	vec3 result = base * plain + mix(vec3(0.04), base, metal) * highlights + fromScreen(texture2D(glow, uv).rgb);
 
+	if (picture.a < cutoff)
+	{
+		discard;
+	}
 	vec4 haze = fog ? texture2D(fogColours, fogUV) : vec4(0.0);
 	gl_FragColor = vec4(mix(pow(clamp(result, 0.0, 1.0), vec3(1.0 / 2.2)), haze.rgb, haze.a), picture.a * opacity);
 })" };
@@ -215,6 +222,7 @@ void main()
 	static GLuint lightProgram{ 0 }; // stays 0 if the driver can't do this
 	static GLint lightsLocation{ 0 };
 	static GLint fogLocation{ 0 };
+	static GLint cutoffLocation{ 0 };
 	static GLint bendsLocation{ 0 };
 	static GLint bonesLocation{ 0 };
 
@@ -270,6 +278,7 @@ void main()
 		useProgram(previousProgram);
 		lightsLocation = getUniformLocation(program, "lights");
 		fogLocation = getUniformLocation(program, "fog");
+		cutoffLocation = getUniformLocation(program, "cutoff");
 		bendsLocation = getUniformLocation(program, "bends");
 		bonesLocation = getUniformLocation(program, "bones");
 		lightProgram = program;
@@ -621,11 +630,15 @@ void main()
 
 		const auto drawTriangles = [&](size_t pieceIndex, int firstCorner, int cornerCount, size_t colour)
 		{
-			auto& textures = customModel.m_Pieces[pieceIndex].m_Textures;
+			auto& piece = customModel.m_Pieces[pieceIndex];
 			for (int i = lightProgram != 0 ? model::TextureCount : 1; i-- > 0;)
 			{
 				SelectLayer(GL_TEXTURE0 + textureLayers[i]);
-				BindTexture(textures[i == model::Colour ? colour : i]);
+				BindTexture(piece.m_Textures[i == model::Colour ? colour : i]);
+			}
+			if (lightProgram != 0)
+			{
+				uniform1f(cutoffLocation, piece.m_Cutoff);
 			}
 			originalGlDrawArrays(GL_TRIANGLES, firstCorner, cornerCount);
 		};

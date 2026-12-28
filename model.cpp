@@ -417,6 +417,7 @@ namespace model
 		shine.m_Tint[1] = std::clamp(surface.roughness_factor, 0.0f, 1.0f);
 		shine.m_Tint[2] = std::clamp(surface.metallic_factor, 0.0f, 1.0f);
 		colour.m_IgnoreAlpha = material.alpha_mode == cgltf_alpha_mode_opaque;
+		piece.m_Cutoff = material.alpha_mode == cgltf_alpha_mode_mask ? material.alpha_cutoff : 0.0f;
 		FindPicture(colour, surface.base_color_texture, folder);
 		FindPicture(piece.m_Textures[Bumps], material.normal_texture, folder);
 		FindPicture(shine, surface.metallic_roughness_texture, folder);
