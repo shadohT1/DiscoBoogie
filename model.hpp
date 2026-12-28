@@ -32,13 +32,27 @@ namespace model
 		int m_Channels{ 0 };
 		unsigned int m_TextureName{ 0 };
 
-		void LoadTexture(std::string name);
+		// The picture is either a file or, if it came inside a model, the contents of one.
+		std::string m_FileName;
+		std::vector<unsigned char> m_FileData;
+		float m_Tint[3]{ 1, 1, 1 };
+		bool m_IgnoreAlpha{ false };
+
+		void LoadTexture(void);
+	};
+
+	// The triangles of a model that share a texture.
+	struct Piece
+	{
+		int m_First{ 0 };
+		int m_Count{ 0 };
+		Texture m_Texture;
 	};
 
 	class CustomModel
 	{
 	public:
-		unsigned int m_IndexCount{ 0 };
+		std::vector<Piece> m_Pieces;
 		std::shared_ptr<std::vector<float>> m_Vertices;
 		std::shared_ptr<std::vector<float>> m_UVs;
 		std::shared_ptr<std::vector<float>> m_Normals;
@@ -46,13 +60,12 @@ namespace model
 		Rotate m_Rotate{ -3.896, 1, 0, 0 };
 		Translate m_Translate = { 0, 0.476,0 };
 		bool m_SucessfullyLoadedModel{ false };
-		Texture m_Texture;
 		std::string m_FileName;
-		std::string m_TextureFileName;
 
 		CustomModel(std::string name);
 	private:
 		bool LoadObj(std::string name, bool invertUVs = true);
+		bool LoadGltf(std::string name);
 	};
 
 	extern std::vector<std::shared_ptr<CustomModel>> customModels;

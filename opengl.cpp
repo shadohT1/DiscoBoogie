@@ -104,13 +104,13 @@ namespace opengl
 			{
 				for (auto& customModel : model::customModels)
 				{
-					if (customModel && customModel->m_Texture.m_TextureName != 0)
+					for (auto& piece : customModel->m_Pieces)
 					{
-						if (originalGlDeleteTextures)
+						if (originalGlDeleteTextures && piece.m_Texture.m_TextureName != 0)
 						{
-							originalGlDeleteTextures(1, &customModel->m_Texture.m_TextureName);
+							originalGlDeleteTextures(1, &piece.m_Texture.m_TextureName);
 						}
-						customModel->m_Texture.m_TextureName = 0;
+						piece.m_Texture.m_TextureName = 0;
 					}
 				}
 			}
@@ -255,11 +255,14 @@ namespace opengl
 
 		originalGlEnable(GL_TEXTURE_2D);
 		originalGlTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
-		originalGlBindTexture(GL_TEXTURE_2D, customModel.m_Texture.m_TextureName);
-		originalGlTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-		originalGlTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+		for (const auto& piece : customModel.m_Pieces)
+		{
+			originalGlBindTexture(GL_TEXTURE_2D, piece.m_Texture.m_TextureName);
+			originalGlTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+			originalGlTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 
-		originalGlDrawArrays(GL_TRIANGLES, 0, customModel.m_IndexCount);
+			originalGlDrawArrays(GL_TRIANGLES, piece.m_First, piece.m_Count);
+		}
 	}
 
 	glDrawArrays originalGlDrawArrays{ reinterpret_cast<glDrawArrays>(0) };
@@ -490,9 +493,9 @@ namespace opengl
 			unlockArrays = reinterpret_cast<decltype(unlockArrays)>(wglGetProcAddress("glUnlockArraysEXT"));
 			for (auto& customModel : model::customModels)
 			{
-				if (customModel && customModel->m_SucessfullyLoadedModel && !customModel->m_TextureFileName.empty())
+				for (auto& piece : customModel->m_Pieces)
 				{
-					customModel->m_Texture.LoadTexture(customModel->m_TextureFileName);
+					piece.m_Texture.LoadTexture();
 				}
 			}
 		}
