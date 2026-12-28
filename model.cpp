@@ -35,6 +35,24 @@ namespace model
 		return _wcsicmp(path.extension().c_str(), extension) == 0;
 	}
 
+	void Stored::Put(const void* data, size_t size)
+	{
+		m_Size = size;
+		m_Section.reset(CreateFileMappingW(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, size, NULL), CloseHandle);
+		void* view = m_Section ? MapViewOfFile(m_Section.get(), FILE_MAP_WRITE, 0, 0, 0) : nullptr;
+		if (!view)
+		{
+			throw std::bad_alloc{};
+		}
+		memcpy(view, data, size);
+		UnmapViewOfFile(view);
+	}
+
+	std::shared_ptr<const char> Stored::Look(void) const
+	{
+		return { static_cast<const char*>(MapViewOfFile(m_Section.get(), FILE_MAP_READ, 0, 0, 0)), UnmapViewOfFile };
+	}
+
 	void Texture::Compress(void)
 	{
 		// Always decode to 4 channels, whatever the file has.
@@ -71,6 +89,7 @@ namespace model
 		const bool hasAlpha = !m_IgnoreAlpha && (channels == STBI_grey_alpha || channels == STBI_rgb_alpha);
 		m_Format = m_IsBumpMap ? GL_COMPRESSED_RG_RGTC2 : hasAlpha ? GL_COMPRESSED_RGBA_S3TC_DXT5_EXT : GL_COMPRESSED_RGB_S3TC_DXT1_EXT;
 		const int blockSize = m_Format == GL_COMPRESSED_RGB_S3TC_DXT1_EXT ? 8 : 16;
+		std::vector<unsigned char> levels;
 		int x = m_X;
 		int y = m_Y;
 		while (true)
@@ -104,9 +123,11 @@ namespace model
 					}
 				}
 			}
-			m_Levels.push_back(std::move(blocks));
+			m_LevelSizes.push_back(blocks.size());
+			levels.insert(levels.end(), blocks.begin(), blocks.end());
 			if (x == 1 && y == 1)
 			{
+				m_Levels.Put(levels.data(), levels.size());
 				return;
 			}
 
@@ -142,6 +163,24 @@ namespace model
 			m_Translate = { 0, 0, 0 };
 			m_SucessfullyLoadedModel = LoadGltf(path.string());
 		}
+		if (m_SucessfullyLoadedModel)
+		{
+			StoreCorners();
+		}
+	}
+
+	void CustomModel::StoreCorners(void)
+	{
+		m_CornerCount = m_Vertices->size() / 4;
+		m_Vertices->insert(m_Vertices->end(), m_Normals->begin(), m_Normals->end());
+		for (auto& uvs : m_UVs)
+		{
+			m_Vertices->insert(m_Vertices->end(), uvs.begin(), uvs.end());
+			uvs = std::vector<float>{};
+		}
+		m_Corners.Put(m_Vertices->data(), m_Vertices->size() * sizeof(float));
+		m_Vertices.reset();
+		m_Normals.reset();
 	}
 
 	bool CustomModel::LoadObj(std::string name, bool invertUVs)

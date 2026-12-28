@@ -24,6 +24,18 @@ namespace model
 		float a, b, c, d;
 	};
 
+	// Data that waits outside of the game's 2 GB of memory until it's needed.
+	class Stored
+	{
+	public:
+		size_t m_Size{ 0 };
+
+		void Put(const void* data, size_t size);
+		std::shared_ptr<const char> Look(void) const; // empty if there's no room for it just now
+	private:
+		std::shared_ptr<void> m_Section;
+	};
+
 	class Texture
 	{
 	public:
@@ -43,7 +55,8 @@ namespace model
 		// The game asks for all of its pictures again whenever you leave the full screen or come back. These only have to
 		// be handed over then, while reading them from their files takes about a second.
 		int m_Format{ 0 };
-		std::vector<std::vector<unsigned char>> m_Levels;
+		std::vector<int> m_LevelSizes;
+		Stored m_Levels; // one after the other
 
 		void Compress(void);
 	};
@@ -113,6 +126,9 @@ namespace model
 		std::shared_ptr<std::vector<float>> m_Vertices;
 		std::vector<std::vector<float>> m_UVs; // one list for each UV map
 		std::shared_ptr<std::vector<float>> m_Normals;
+		Stored m_Corners; // what was in the three above: all places, then all normals, then each UV map
+		size_t m_CornerCount{ 0 };
+		unsigned int m_Buffer{ 0 }; // the graphics card's copy of the corners
 		Scale m_Scale{ 0.1, 0.1, 0.1 };
 		Rotate m_Rotate{ -3.896, 1, 0, 0 };
 		Translate m_Translate = { 0, 0.476,0 };
@@ -124,6 +140,7 @@ namespace model
 	private:
 		bool LoadObj(std::string name, bool invertUVs = true);
 		bool LoadGltf(std::string name);
+		void StoreCorners(void);
 	};
 
 	extern std::vector<std::shared_ptr<CustomModel>> customModels;

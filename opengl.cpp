@@ -41,6 +41,9 @@ namespace opengl
 	static void(__stdcall* lockArrays)(GLint first, GLsizei count){ nullptr };
 	static void(__stdcall* unlockArrays)(void){ nullptr };
 	static void(__stdcall* bindBuffer)(GLenum target, GLuint buffer){ nullptr };
+	static void(__stdcall* genBuffers)(GLsizei count, GLuint* buffers){ nullptr };
+	static void(__stdcall* deleteBuffers)(GLsizei count, const GLuint* buffers){ nullptr };
+	static void(__stdcall* bufferData)(GLenum target, ptrdiff_t size, const void* data, GLenum usage){ nullptr };
 	static void(__stdcall* compressedTexImage2D)(GLenum target, GLint level, GLenum format, GLsizei width, GLsizei height, GLint border, GLsizei size, const void* data){ nullptr };
 	static GLuint(__stdcall* createShader)(GLenum type){ nullptr };
 	static void(__stdcall* shaderSource)(GLuint shader, GLsizei count, const char* const* sources, const GLint* lengths){ nullptr };
@@ -75,6 +78,9 @@ namespace opengl
 		find(lockArrays, "glLockArraysEXT");
 		find(unlockArrays, "glUnlockArraysEXT");
 		find(bindBuffer, "glBindBufferARB");
+		find(genBuffers, "glGenBuffersARB");
+		find(deleteBuffers, "glDeleteBuffersARB");
+		find(bufferData, "glBufferDataARB");
 		find(compressedTexImage2D, "glCompressedTexImage2DARB");
 		find(createShader, "glCreateShader");
 		find(shaderSource, "glShaderSource");
@@ -90,9 +96,9 @@ namespace opengl
 		find(getUniformLocation, "glGetUniformLocation");
 		find(uniform1i, "glUniform1i");
 		find(uniform1iv, "glUniform1iv");
-		if (!HasExtension("GL_EXT_texture_compression_s3tc"))
+		if (!HasExtension("GL_EXT_texture_compression_s3tc") || !bindBuffer || !genBuffers || !deleteBuffers || !bufferData)
 		{
-			compressedTexImage2D = nullptr; // our pictures can't show, so the game keeps its own models
+			compressedTexImage2D = nullptr; // our models can't show, so the game keeps its own
 		}
 	}
 
@@ -295,7 +301,7 @@ void main()
 				unlockArrays();
 			}
 			originalGlPushClientAttrib(GL_CLIENT_VERTEX_ARRAY_BIT);
-			if (m_Buffer != 0) // what we draw is in memory
+			if (m_Buffer != 0) // what the menu draws is in memory
 			{
 				bindBuffer(GL_ARRAY_BUFFER, 0);
 			}
@@ -336,6 +342,11 @@ void main()
 			{
 				for (auto& customModel : model::customModels)
 				{
+					if (customModel->m_Buffer != 0)
+					{
+						deleteBuffers(1, &customModel->m_Buffer);
+						customModel->m_Buffer = 0;
+					}
 					for (auto& piece : customModel->m_Pieces)
 					{
 						for (auto& texture : piece.m_Textures)
@@ -476,6 +487,12 @@ void main()
 			originalGlBindTexture(GL_TEXTURE_2D, texture.m_TextureName);
 			return;
 		}
+		const auto levels = texture.m_Levels.Look();
+		if (!levels)
+		{
+			originalGlBindTexture(GL_TEXTURE_2D, 0); // no room just now, so try again next time
+			return;
+		}
 		originalGlGenTextures(1, &texture.m_TextureName);
 		originalGlBindTexture(GL_TEXTURE_2D, texture.m_TextureName);
 		originalGlTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
@@ -483,12 +500,39 @@ void main()
 		{
 			originalGlTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, 8); // or a gun's barrel turns to mush
 		}
-		for (size_t level = 0; level < texture.m_Levels.size(); level++)
+		const char* blocks = levels.get();
+		for (size_t level = 0; level < texture.m_LevelSizes.size(); level++)
 		{
-			const auto& blocks = texture.m_Levels[level];
 			compressedTexImage2D(GL_TEXTURE_2D, level, texture.m_Format, std::max(texture.m_X >> level, 1),
-								 std::max(texture.m_Y >> level, 1), 0, blocks.size(), blocks.data());
+								 std::max(texture.m_Y >> level, 1), 0, texture.m_LevelSizes[level], blocks);
+			blocks += texture.m_LevelSizes[level];
 		}
+	}
+
+	// Selects the corners of a model, with one of its UV maps, and likewise hands them over first if needed.
+	static bool BindCorners(model::CustomModel& customModel, size_t uvMap)
+	{
+		if (customModel.m_Buffer != 0)
+		{
+			bindBuffer(GL_ARRAY_BUFFER, customModel.m_Buffer);
+		}
+		else
+		{
+			const auto corners = customModel.m_Corners.Look();
+			if (!corners)
+			{
+				return false;
+			}
+			genBuffers(1, &customModel.m_Buffer);
+			bindBuffer(GL_ARRAY_BUFFER, customModel.m_Buffer);
+			bufferData(GL_ARRAY_BUFFER, customModel.m_Corners.m_Size, corners.get(), GL_STATIC_DRAW);
+		}
+		const auto after = [&](size_t floats) { return reinterpret_cast<void*>(customModel.m_CornerCount * floats * sizeof(float)); };
+		originalGlVertexPointer(3, GL_FLOAT, VERTEX_POINTER_STRIDE, after(0));
+		originalGlNormalPointer(GL_FLOAT, 0, after(4));
+		originalGlTexCoordPointer(2, GL_FLOAT, 0, after(7 + uvMap * 2));
+		bindBuffer(GL_ARRAY_BUFFER, 0);
+		return true;
 	}
 
 	// Draws a whole model or, given a part, the objects that take the place of that part.
@@ -512,12 +556,12 @@ void main()
 		originalGlDisable(GL_CULL_FACE);
 		originalGlDisableClientState(GL_COLOR_ARRAY);
 		originalGlEnableClientState(GL_VERTEX_ARRAY);
-		originalGlVertexPointer(3, GL_FLOAT, VERTEX_POINTER_STRIDE, customModel.m_Vertices->data());
 		originalGlEnableClientState(GL_TEXTURE_COORD_ARRAY);
-		const size_t uvMap = part && part->m_UVMap < customModel.m_UVs.size() ? part->m_UVMap : 0;
-		originalGlTexCoordPointer(2, GL_FLOAT, 0, customModel.m_UVs[uvMap].data());
 		originalGlEnableClientState(GL_NORMAL_ARRAY);
-		originalGlNormalPointer(GL_FLOAT, 0, customModel.m_Normals->data());
+		if (!BindCorners(customModel, part && part->m_UVMap < customModel.m_UVs.size() ? part->m_UVMap : 0))
+		{
+			return;
+		}
 
 		originalGlEnable(GL_TEXTURE_2D);
 		if (lightProgram != 0)
