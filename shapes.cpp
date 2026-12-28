@@ -77,7 +77,28 @@ namespace shapes
 		float m_Offset[3];
 		short m_Sequences[2];
 	};
-	static_assert(sizeof(Node) == 10 && sizeof(Place) == 20 && sizeof(Name) == 24 && sizeof(Part) == 28);
+	// An animation can have films: pictures that take turns in the place of another one.
+	struct Sequence
+	{
+		int m_Name, m_IsLoop;
+		float m_Duration;
+		int m_Priority, m_FirstTrigger, m_TriggerCount, m_FilmCount, m_FirstFilm;
+	};
+	struct Track
+	{
+		short m_Sequence, m_KeyCount, m_FirstKey;
+	};
+	struct Key
+	{
+		float m_Moment;
+		unsigned short m_Picture, m_PlaceOf; // the latter in its lower 12 bits
+	};
+	struct Material
+	{
+		char m_Look[24], m_FileName[32], m_Physics[16];
+	};
+	static_assert(sizeof(Node) == 10 && sizeof(Place) == 20 && sizeof(Name) == 24 && sizeof(Part) == 28 &&
+				  sizeof(Sequence) == 32 && sizeof(Track) == 6 && sizeof(Key) == 8 && sizeof(Material) == 72);
 
 	struct Shape
 	{
@@ -85,19 +106,32 @@ namespace shapes
 		std::vector<Place> m_Places;
 		std::vector<Name> m_Names;
 		std::vector<Part> m_Parts;
+		std::vector<Sequence> m_Sequences;
+		std::vector<Track> m_Tracks;
+		std::vector<Key> m_Keys;
+		std::vector<Material> m_Materials;
 	};
 
 	template <typename T>
-	static bool CopyList(const void* shape, size_t offset, std::vector<T>& list)
+	static bool CopyList(const void* object, size_t countOffset, size_t listOffset, std::vector<T>& list)
 	{
-		const int count = Read<int>(shape, offset);
+		const int count = Read<int>(object, countOffset);
 		if (count < 0 || count > USHRT_MAX)
 		{
 			return false;
 		}
 		list.resize(count);
 		// Unlike an ordinary copy, this doesn't crash if the memory isn't there.
-		return ReadProcessMemory(GetCurrentProcess(), Read<const void*>(shape, offset + 16), list.data(), count * sizeof(T), nullptr);
+		return count == 0 ||
+			ReadProcessMemory(GetCurrentProcess(), Read<const void*>(object, listOffset), list.data(), count * sizeof(T), nullptr);
+	}
+
+	static bool CopyShape(const void* shape, const void* materials, Shape& copy)
+	{
+		return CopyList(shape, 0x2C, 0x3C, copy.m_Nodes) && CopyList(shape, 0x90, 0xA0, copy.m_Places) &&
+			CopyList(shape, 0xA4, 0xB4, copy.m_Names) && CopyList(shape, 0xB8, 0xC8, copy.m_Parts) &&
+			CopyList(shape, 0x40, 0x50, copy.m_Sequences) && CopyList(shape, 0x68, 0x78, copy.m_Tracks) &&
+			CopyList(shape, 0x7C, 0x8C, copy.m_Keys) && (!materials || CopyList(materials, 0x28, 0x20, copy.m_Materials));
 	}
 
 	// The nodes that hold a part, from the top of the model down to the part's own.
@@ -160,6 +194,36 @@ namespace shapes
 			}
 		}
 		return key;
+	}
+
+	static std::string CutExtension(const std::string& name)
+	{
+		return name.substr(0, name.rfind('.'));
+	}
+
+	// The pictures of a model that take turns, by name.
+	static std::map<std::string, Object> FindFilms(const Shape& shape)
+	{
+		std::map<std::string, Object> films;
+		for (const Sequence& sequence : shape.m_Sequences)
+		{
+			for (int film = 0; film < sequence.m_FilmCount; film++)
+			{
+				const Track& track = shape.m_Tracks.at(sequence.m_FirstFilm + film);
+				for (int i = 0; i < track.m_KeyCount; i++)
+				{
+					const Key& key = shape.m_Keys.at(track.m_FirstKey + i);
+					const int placeOf = key.m_PlaceOf & 0xFFF;
+					for (const int picture : { placeOf, static_cast<int>(key.m_Picture) })
+					{
+						const auto& fileName = shape.m_Materials.at(picture).m_FileName;
+						const std::string name(fileName, strnlen(fileName, sizeof(fileName)));
+						films[GetKey(CutExtension(name), true)] = { nullptr, picture, placeOf };
+					}
+				}
+			}
+		}
+		return films;
 	}
 
 	// Shares the objects of a file out over the parts of a model. A model has a version of itself for each distance, each
@@ -233,6 +297,7 @@ namespace shapes
 		}
 		const auto largest = std::max_element(sizes.begin(), sizes.end(), [](const auto& a, const auto& b) { return a.second < b.second; });
 
+		const auto films = FindFilms(shape);
 		std::vector<PartReplacement> replacements(parts.size());
 		for (const auto& [version, mainPart] : mainParts)
 		{
@@ -241,9 +306,19 @@ namespace shapes
 			{
 				if (versions[i] == 0 || versions[i] == source)
 				{
-					const auto& object = customModel->m_ObjectPieces[i];
-					const size_t match = findPart(object, false, version);
-					replacements[match < parts.size() ? match : mainPart].m_Objects.push_back(&object);
+					const auto& piece = customModel->m_ObjectPieces[i];
+					const size_t match = findPart(piece, false, version);
+					auto& objects = replacements[match < parts.size() ? match : mainPart].m_Objects;
+
+					// An object whose material is named like a picture from a film only shows when that picture has its turn.
+					const auto film = films.find(GetKey(CutExtension(customModel->m_Pieces[piece.m_Piece].m_Material), true));
+					Object object = film != films.end() ? film->second : Object{};
+					object.m_Piece = &piece;
+					object.m_IsShown = object.m_PlaceOf < 0 || std::none_of(objects.begin(), objects.end(), [&](const Object& other)
+					{
+						return other.m_PlaceOf == object.m_PlaceOf && other.m_Picture != object.m_Picture;
+					});
+					objects.push_back(object);
 				}
 			}
 		}
@@ -261,11 +336,10 @@ namespace shapes
 	// The .glb or .gltf file that is named like a model: chaingun.glb for chaingun.DTS.
 	static std::shared_ptr<model::CustomModel> FindFile(const std::string& shapeName)
 	{
-		const auto cutExtension = [](const std::string& name) { return name.substr(0, name.rfind('.')); };
 		for (const auto& customModel : model::customModels)
 		{
 			if (!customModel->m_ObjectPieces.empty() &&
-				_stricmp(cutExtension(customModel->m_FileName).c_str(), cutExtension(shapeName).c_str()) == 0)
+				_stricmp(CutExtension(customModel->m_FileName).c_str(), CutExtension(shapeName).c_str()) == 0)
 			{
 				return customModel;
 			}
@@ -282,7 +356,7 @@ namespace shapes
 			wglGetCurrentContext() != nullptr;
 	}
 
-	static const PartReplacement* FindReplacement(const void* part, const void* model)
+	static PartReplacement* FindReplacement(const void* part, const void* model)
 	{
 		if (model::customModels.empty() || !CanReplace())
 		{
@@ -315,8 +389,7 @@ namespace shapes
 			match = { file, partList, partCount };
 			const auto customModel = FindFile(fileName);
 			Shape copy;
-			if (customModel && CopyList(shape, 0x2C, copy.m_Nodes) && CopyList(shape, 0x90, copy.m_Places) &&
-				CopyList(shape, 0xA4, copy.m_Names) && CopyList(shape, 0xB8, copy.m_Parts))
+			if (customModel && CopyShape(shape, Read<const void*>(model, 0x8C), copy))
 			{
 				try
 				{
@@ -330,7 +403,32 @@ namespace shapes
 		}
 
 		const size_t index = (Read<const char*>(part, 0xC) - static_cast<const char*>(partList)) / sizeof(Part);
-		return index < match.m_Parts.size() && match.m_Parts[index].m_CustomModel ? &match.m_Parts[index] : nullptr;
+		if (index >= match.m_Parts.size() || !match.m_Parts[index].m_CustomModel || match.m_Parts[index].m_CustomModel->m_TexturesLeft > 0)
+		{
+			return nullptr;
+		}
+		return &match.m_Parts[index];
+	}
+
+	// Has a part look like the game's does at this moment: with the same UV map, and with the pictures that have their turn.
+	static void FollowGame(PartReplacement& replacement, const void* part, const void* model)
+	{
+		replacement.m_UVMap = Read<int>(part, 8);
+		const int* shownPictures = Read<const int*>(model, 0x98); // for each picture, the one in its place now
+		for (const Object& turn : replacement.m_Objects)
+		{
+			// Where the file has nothing for the picture that shows now, it stays as it is.
+			if (shownPictures && turn.m_PlaceOf >= 0 && shownPictures[turn.m_PlaceOf] == turn.m_Picture)
+			{
+				for (Object& object : replacement.m_Objects)
+				{
+					if (object.m_PlaceOf == turn.m_PlaceOf)
+					{
+						object.m_IsShown = object.m_Picture == turn.m_Picture;
+					}
+				}
+			}
+		}
 	}
 
 	// ponytail: a file only shows when the game draws the part it replaces, so a much larger one can vanish at the edge of the
@@ -343,7 +441,12 @@ namespace shapes
 		{
 			drawnParts[fileName].insert(partName);
 		}
-		currentReplacement = FindReplacement(part, model);
+		PartReplacement* const replacement = FindReplacement(part, model);
+		if (replacement)
+		{
+			FollowGame(*replacement, part, model);
+		}
+		currentReplacement = replacement;
 		originalRenderPart(part, unused, model, renderContext);
 		currentReplacement = nullptr;
 	}

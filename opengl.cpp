@@ -1,3 +1,4 @@
+#define NOMINMAX
 #include "opengl/gl.h"
 #include "opengl.hpp"
 #include "fingerprint.hpp"
@@ -23,7 +24,7 @@ namespace opengl
 
 	//fingerprint::NormalData latestNormalData;
 
-	static bool reloadTextures{ true };
+	static bool isNewContext{ true };
 	static thread_local bool inImGuiRender{ false };
 
 	struct ScopedImGuiRender
@@ -39,6 +40,192 @@ namespace opengl
 	static void(__stdcall* lockArrays)(GLint first, GLsizei count){ nullptr };
 	static void(__stdcall* unlockArrays)(void){ nullptr };
 	static void(__stdcall* bindBuffer)(GLenum target, GLuint buffer){ nullptr };
+	static void(__stdcall* compressedTexImage2D)(GLenum target, GLint level, GLenum format, GLsizei width, GLsizei height, GLint border, GLsizei size, const void* data){ nullptr };
+	static GLuint(__stdcall* createShader)(GLenum type){ nullptr };
+	static void(__stdcall* shaderSource)(GLuint shader, GLsizei count, const char* const* sources, const GLint* lengths){ nullptr };
+	static void(__stdcall* compileShader)(GLuint shader){ nullptr };
+	static void(__stdcall* attachShader)(GLuint program, GLuint shader){ nullptr };
+	static void(__stdcall* deleteShader)(GLuint shader){ nullptr };
+	static GLuint(__stdcall* createProgram)(void){ nullptr };
+	static void(__stdcall* linkProgram)(GLuint program){ nullptr };
+	static void(__stdcall* getProgramiv)(GLuint program, GLenum name, GLint* value){ nullptr };
+	static void(__stdcall* getProgramInfoLog)(GLuint program, GLsizei size, GLsizei* length, char* log){ nullptr };
+	static void(__stdcall* deleteProgram)(GLuint program){ nullptr };
+	static void(__stdcall* useProgram)(GLuint program){ nullptr };
+	static GLint(__stdcall* getUniformLocation)(GLuint program, const char* name){ nullptr };
+	static void(__stdcall* uniform1i)(GLint location, GLint value){ nullptr };
+	static void(__stdcall* uniform1iv)(GLint location, GLsizei count, const GLint* values){ nullptr };
+
+	static void FindExtensions(void)
+	{
+		const auto find = [](auto& function, const char* name)
+		{
+			function = reinterpret_cast<std::remove_reference_t<decltype(function)>>(wglGetProcAddress(name));
+		};
+		find(activeTexture, "glActiveTextureARB");
+		find(clientActiveTexture, "glClientActiveTextureARB");
+		find(multiTexCoord2fv, "glMultiTexCoord2fvARB");
+		find(lockArrays, "glLockArraysEXT");
+		find(unlockArrays, "glUnlockArraysEXT");
+		find(bindBuffer, "glBindBufferARB");
+		find(compressedTexImage2D, "glCompressedTexImage2DARB");
+		find(createShader, "glCreateShader");
+		find(shaderSource, "glShaderSource");
+		find(compileShader, "glCompileShader");
+		find(attachShader, "glAttachShader");
+		find(deleteShader, "glDeleteShader");
+		find(createProgram, "glCreateProgram");
+		find(linkProgram, "glLinkProgram");
+		find(getProgramiv, "glGetProgramiv");
+		find(getProgramInfoLog, "glGetProgramInfoLog");
+		find(deleteProgram, "glDeleteProgram");
+		find(useProgram, "glUseProgram");
+		find(getUniformLocation, "glGetUniformLocation");
+		find(uniform1i, "glUniform1i");
+		find(uniform1iv, "glUniform1iv");
+	}
+
+	// Lights our models with the game's own lights, but for every pixel, and with the bumps, shine and glow from the
+	// pictures of a surface. How much light a surface gives back is worked out like Unity's standard material does it.
+	static constexpr char vertexShader[]{ R"(#version 120
+varying vec3 place, direction;
+varying vec2 uv, fogUV;
+varying float opacity;
+
+void main()
+{
+	place = vec3(gl_ModelViewMatrix * gl_Vertex);
+	direction = gl_NormalMatrix * gl_Normal;
+	uv = gl_MultiTexCoord0.st;
+	fogUV = gl_MultiTexCoord1.st;
+	opacity = gl_Color.a;
+	gl_Position = ftransform();
+})" };
+	static constexpr char fragmentShader[]{ R"(#version 120
+uniform sampler2D colour, bumps, shine, glow, fogColours;
+uniform bool lights[8];
+uniform bool fog;
+varying vec3 place, direction;
+varying vec2 uv, fogUV;
+varying float opacity;
+
+// The game's pictures and lights are numbers for the screen. Adding up light only works without the screen's curve.
+vec3 fromScreen(vec3 value)
+{
+	return pow(value, vec3(2.2));
+}
+
+void main()
+{
+	vec4 eye = gl_ProjectionMatrixInverse[2]; // also right for the game's views without perspective
+	vec3 toEye = normalize(place * eye.w - eye.xyz);
+
+	// Both sides of a triangle show, so use the one that we look at.
+	vec3 stepX = dFdx(place), stepY = dFdy(place);
+	vec3 front = cross(stepX, stepY);
+	float side = dot(front, toEye) < 0.0 ? -1.0 : 1.0;
+	vec3 normal = dot(direction, direction) > 0.0 ? normalize(direction) : normalize(front) * side;
+	normal *= dot(normal, front) * side < 0.0 ? -1.0 : 1.0;
+
+	// Tilt it by the bumps, whichever way the picture lies on the surface.
+	vec2 uvX = dFdx(uv), uvY = dFdy(uv);
+	vec3 alongX = cross(stepY, normal) * side, alongY = cross(normal, stepX) * side;
+	vec3 right = alongX * uvX.x + alongY * uvY.x;
+	vec3 down = alongX * uvX.y + alongY * uvY.y;
+	float size = max(dot(right, right), dot(down, down));
+	vec2 tilt = texture2D(bumps, uv).rg * 2.0 - 1.0;
+	if (size > 0.0)
+	{
+		normal = normalize((right * tilt.x - down * tilt.y) * inversesqrt(size) + normal * sqrt(max(1.0 - dot(tilt, tilt), 0.0)));
+	}
+
+	vec4 picture = texture2D(colour, uv);
+	vec3 base = fromScreen(picture.rgb);
+	vec3 surface = texture2D(shine, uv).rgb;
+	float metal = surface.b;
+	float blur = max(surface.g * surface.g, 0.008);
+	vec3 ambient = clamp(gl_LightModel.ambient.rgb, 0.0, 1.0);
+	vec3 light = ambient;
+	vec3 highlights = vec3(0.0);
+	for (int i = 0; i < 8; i++)
+	{
+		if (!lights[i])
+		{
+			continue;
+		}
+		vec3 toLight = gl_LightSource[i].position.xyz - place * gl_LightSource[i].position.w;
+		float far = length(toLight);
+		toLight /= far;
+		float strength = gl_LightSource[i].position.w == 0.0 ? 1.0 : 1.0 / (gl_LightSource[i].constantAttenuation +
+			(gl_LightSource[i].linearAttenuation + gl_LightSource[i].quadraticAttenuation * far) * far);
+		float facing = max(dot(normal, toLight), 0.0);
+		light += (gl_LightSource[i].ambient.rgb + gl_LightSource[i].diffuse.rgb * facing) * strength;
+
+		vec3 middle = normalize(toLight + toEye);
+		float centre = max(dot(normal, middle), 0.0);
+		float angle = max(dot(toLight, middle), 0.0);
+		float falloff = centre * centre * (blur * blur - 1.0) + 1.00001;
+		vec3 added = fromScreen(clamp(ambient + gl_LightSource[i].diffuse.rgb * strength, 0.0, 1.0)) - fromScreen(ambient);
+		highlights += added * facing * blur * blur / (falloff * falloff * max(angle * angle, 0.1) * (blur * 4.0 + 2.0));
+	}
+	// Metal only reflects. What comes from all around, it gives back in its own colour.
+	vec3 plain = mix(0.96 * fromScreen(clamp(light, 0.0, 1.0)), fromScreen(ambient), metal);
+	vec3 result = base * plain + mix(vec3(0.04), base, metal) * highlights + fromScreen(texture2D(glow, uv).rgb);
+
+	vec4 haze = fog ? texture2D(fogColours, fogUV) : vec4(0.0);
+	gl_FragColor = vec4(mix(pow(clamp(result, 0.0, 1.0), vec3(1.0 / 2.2)), haze.rgb, haze.a), picture.a * opacity);
+})" };
+
+	static GLuint lightProgram{ 0 }; // stays 0 if the driver can't do this
+	static GLint lightsLocation{ 0 };
+	static GLint fogLocation{ 0 };
+
+	// The texture layers for the pictures of a surface. The game has its own on the first, and effects such as fog after it.
+	static constexpr int textureLayers[model::TextureCount]{ 0, 3, 4, 5 };
+
+	static void PrepareLight(void)
+	{
+		if (!activeTexture || !createShader || !createProgram || !useProgram)
+		{
+			return;
+		}
+		const GLuint program = createProgram();
+		const auto addShader = [&](GLenum type, const char* source)
+		{
+			const GLuint shader = createShader(type);
+			shaderSource(shader, 1, &source, nullptr);
+			compileShader(shader);
+			attachShader(program, shader);
+			deleteShader(shader); // once the program goes
+		};
+		addShader(GL_VERTEX_SHADER, vertexShader);
+		addShader(GL_FRAGMENT_SHADER, fragmentShader);
+		linkProgram(program);
+		GLint isLinked{ 0 };
+		getProgramiv(program, GL_LINK_STATUS, &isLinked);
+		if (!isLinked)
+		{
+			char log[1024]{};
+			getProgramInfoLog(program, sizeof(log), nullptr, log);
+			PLOG_ERROR << "Our models stay unlit: " << log;
+			deleteProgram(program);
+			return;
+		}
+
+		GLint previousProgram{ 0 };
+		originalGlGetIntegerv(GL_CURRENT_PROGRAM, &previousProgram);
+		useProgram(program);
+		static constexpr const char* names[model::TextureCount]{ "colour", "bumps", "shine", "glow" };
+		for (int i = 0; i < model::TextureCount; i++)
+		{
+			uniform1i(getUniformLocation(program, names[i]), textureLayers[i]);
+		}
+		uniform1i(getUniformLocation(program, "fogColours"), 1);
+		useProgram(previousProgram);
+		lightsLocation = getUniformLocation(program, "lights");
+		fogLocation = getUniformLocation(program, "fog");
+		lightProgram = program;
+	}
 
 	// Another plugin (TangerineTrees does this) can keep models in a buffer on the graphics card. While it draws one,
 	// the pointers below are only positions in that buffer, so nothing can be read through them.
@@ -75,10 +262,16 @@ namespace opengl
 	struct ScopedGLState
 	{
 		GLint m_LockedFirst{ 0 }, m_LockedCount{ 0 };
+		GLint m_Program{ 0 };
 		const GLint m_Buffer{ GetSelectedBuffer() };
 
 		ScopedGLState()
 		{
+			if (useProgram) // such as TangerineTrees's for lighting players and turrets
+			{
+				originalGlGetIntegerv(GL_CURRENT_PROGRAM, &m_Program);
+				useProgram(0);
+			}
 			// The game locks its arrays before drawing, and they can't be switched to ours while locked.
 			if (lockArrays && unlockArrays)
 			{
@@ -111,6 +304,10 @@ namespace opengl
 			{
 				lockArrays(m_LockedFirst, m_LockedCount);
 			}
+			if (useProgram)
+			{
+				useProgram(m_Program);
+			}
 		}
 	};
 
@@ -129,12 +326,20 @@ namespace opengl
 				{
 					for (auto& piece : customModel->m_Pieces)
 					{
-						if (originalGlDeleteTextures && piece.m_Texture.m_TextureName != 0)
+						for (auto& texture : piece.m_Textures)
 						{
-							originalGlDeleteTextures(1, &piece.m_Texture.m_TextureName);
+							if (originalGlDeleteTextures && texture.m_TextureName != 0)
+							{
+								originalGlDeleteTextures(1, &texture.m_TextureName);
+							}
+							texture.m_TextureName = 0;
 						}
-						piece.m_Texture.m_TextureName = 0;
 					}
+				}
+				if (lightProgram != 0)
+				{
+					deleteProgram(lightProgram);
+					lightProgram = 0;
 				}
 			}
 		}
@@ -142,7 +347,7 @@ namespace opengl
 		BOOL res = originalWglMakeCurrent(hdc, hglrc);
 		if (res && hglrc != nullptr && hglrc != prevHglrc)
 		{
-			reloadTextures = true;
+			isNewContext = true;
 		}
 		return res;
 	}
@@ -251,8 +456,28 @@ namespace opengl
 		return originalWglSwapBuffers(arg1);
 	}
 
+	// Selects a picture for drawing. If this OpenGL context doesn't have it yet, that first hands it over.
+	static void BindTexture(model::Texture& texture)
+	{
+		if (texture.m_TextureName != 0)
+		{
+			originalGlBindTexture(GL_TEXTURE_2D, texture.m_TextureName);
+			return;
+		}
+		originalGlGenTextures(1, &texture.m_TextureName);
+		originalGlBindTexture(GL_TEXTURE_2D, texture.m_TextureName);
+		originalGlTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+		originalGlTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, 8); // or a gun's barrel turns to mush
+		for (size_t level = 0; compressedTexImage2D && level < texture.m_Levels.size(); level++)
+		{
+			const auto& blocks = texture.m_Levels[level];
+			compressedTexImage2D(GL_TEXTURE_2D, level, texture.m_Format, std::max(texture.m_X >> level, 1),
+								 std::max(texture.m_Y >> level, 1), 0, blocks.size(), blocks.data());
+		}
+	}
+
 	// Draws a whole model or, given a part, the objects that take the place of that part.
-	static void DrawReplacement(const model::CustomModel& customModel, int first, const shapes::PartReplacement* part = nullptr)
+	static void DrawReplacement(model::CustomModel& customModel, int first, const shapes::PartReplacement* part = nullptr)
 	{
 		ScopedGLState state;
 
@@ -274,7 +499,8 @@ namespace opengl
 		originalGlEnableClientState(GL_VERTEX_ARRAY);
 		originalGlVertexPointer(3, GL_FLOAT, VERTEX_POINTER_STRIDE, customModel.m_Vertices->data());
 		originalGlEnableClientState(GL_TEXTURE_COORD_ARRAY);
-		originalGlTexCoordPointer(2, GL_FLOAT, 0, customModel.m_UVs->data());
+		const size_t uvMap = part && part->m_UVMap < customModel.m_UVs.size() ? part->m_UVMap : 0;
+		originalGlTexCoordPointer(2, GL_FLOAT, 0, customModel.m_UVs[uvMap].data());
 		originalGlEnableClientState(GL_NORMAL_ARRAY);
 		originalGlNormalPointer(GL_FLOAT, 0, customModel.m_Normals->data());
 
@@ -287,26 +513,46 @@ namespace opengl
 		originalGlRotatef(customModel.m_Rotate.a, customModel.m_Rotate.b, customModel.m_Rotate.c, customModel.m_Rotate.d);
 
 		originalGlEnable(GL_TEXTURE_2D);
-		originalGlTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
-		const auto drawTriangles = [](const model::Texture& texture, int firstCorner, int cornerCount)
+		if (lightProgram != 0)
 		{
-			originalGlBindTexture(GL_TEXTURE_2D, texture.m_TextureName);
-			originalGlTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-			originalGlTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+			GLint lights[8]{};
+			for (int i = 0; i < 8; i++)
+			{
+				lights[i] = originalGlIsEnabled(GL_LIGHT0 + i);
+			}
+			useProgram(lightProgram);
+			uniform1iv(lightsLocation, 8, lights);
+			uniform1i(fogLocation, !effectUVs.empty() && state.m_Buffer == 0);
+		}
+		else
+		{
+			originalGlTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
+		}
 
+		const auto drawTriangles = [&](size_t pieceIndex, int firstCorner, int cornerCount)
+		{
+			auto& textures = customModel.m_Pieces[pieceIndex].m_Textures;
+			for (int i = lightProgram != 0 ? model::TextureCount : 1; i-- > 0;)
+			{
+				SelectLayer(GL_TEXTURE0 + textureLayers[i]);
+				BindTexture(textures[i]);
+			}
 			originalGlDrawArrays(GL_TRIANGLES, firstCorner, cornerCount);
 		};
 		if (part)
 		{
-			for (const auto* object : part->m_Objects)
+			for (const auto& object : part->m_Objects)
 			{
-				drawTriangles(customModel.m_Pieces[object->m_Piece].m_Texture, object->m_First, object->m_Count);
+				if (object.m_IsShown)
+				{
+					drawTriangles(object.m_Piece->m_Piece, object.m_Piece->m_First, object.m_Piece->m_Count);
+				}
 			}
 			return;
 		}
-		for (const auto& piece : customModel.m_Pieces)
+		for (size_t i = 0; i < customModel.m_Pieces.size(); i++)
 		{
-			drawTriangles(piece.m_Texture, piece.m_First, piece.m_Count);
+			drawTriangles(i, customModel.m_Pieces[i].m_First, customModel.m_Pieces[i].m_Count);
 		}
 	}
 
@@ -412,7 +658,7 @@ namespace opengl
 			customModel = foundFingerprint ? foundFingerprint->m_CustomModel : nullptr;
 		}
 
-		if (customModel && customModel->m_SucessfullyLoadedModel)
+		if (customModel && customModel->m_SucessfullyLoadedModel && customModel->m_TexturesLeft == 0)
 		{
 			DrawReplacement(*customModel, first);
 		}
@@ -544,26 +790,14 @@ namespace opengl
 
 	glGenTextures originalGlGenTextures{ reinterpret_cast<glGenTextures>(0) };
 	glBindTexture originalGlBindTexture{ reinterpret_cast<glBindTexture>(0) };
-	glTexImage2D originalGlTexImage2D{ reinterpret_cast<glTexImage2D>(0) };
 
 	void __stdcall glBindTextureHook(int target, int texture)
 	{
-		if (target == GL_TEXTURE_2D && !inImGuiRender && reloadTextures)
+		if (target == GL_TEXTURE_2D && !inImGuiRender && isNewContext)
 		{
-			reloadTextures = false;
-			activeTexture = reinterpret_cast<decltype(activeTexture)>(wglGetProcAddress("glActiveTextureARB"));
-			clientActiveTexture = reinterpret_cast<decltype(clientActiveTexture)>(wglGetProcAddress("glClientActiveTextureARB"));
-			multiTexCoord2fv = reinterpret_cast<decltype(multiTexCoord2fv)>(wglGetProcAddress("glMultiTexCoord2fvARB"));
-			lockArrays = reinterpret_cast<decltype(lockArrays)>(wglGetProcAddress("glLockArraysEXT"));
-			unlockArrays = reinterpret_cast<decltype(unlockArrays)>(wglGetProcAddress("glUnlockArraysEXT"));
-			bindBuffer = reinterpret_cast<decltype(bindBuffer)>(wglGetProcAddress("glBindBufferARB"));
-			for (auto& customModel : model::customModels)
-			{
-				for (auto& piece : customModel->m_Pieces)
-				{
-					piece.m_Texture.LoadTexture();
-				}
-			}
+			isNewContext = false;
+			FindExtensions();
+			PrepareLight();
 		}
 		return originalGlBindTexture(target, texture);
 	}

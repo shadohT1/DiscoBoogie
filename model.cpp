@@ -1,13 +1,20 @@
+#define NOMINMAX
 #include "model.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <new>
 #include <span>
+#include <thread>
 #include <plog/Log.h>
 #define FAST_OBJ_IMPLEMENTATION
 #include "fast_obj/fast_obj.h"
 #define STB_IMAGE_IMPLEMENTATION
 #include "stb/stb_image.h"
+#define STB_IMAGE_RESIZE_IMPLEMENTATION
+#include "stb/stb_image_resize2.h"
+#define STB_DXT_IMPLEMENTATION
+#include "stb/stb_dxt.h"
 #define CGLTF_IMPLEMENTATION
 #include "cgltf/cgltf.h"
 
@@ -28,19 +35,26 @@ namespace model
 		return _wcsicmp(path.extension().c_str(), extension) == 0;
 	}
 
-	void Texture::LoadTexture(void)
+	void Texture::Compress(void)
 	{
-		m_TextureName = 0;
-
-		// Always decode to 4 channels: OpenGL would read past the end of a grayscale image uploaded as RGB.
-		auto* imageData = m_FileData.empty()
-			? stbi_load(m_FileName.c_str(), &m_X, &m_Y, &m_Channels, STBI_rgb_alpha)
-			: stbi_load_from_memory(m_FileData.data(), m_FileData.size(), &m_X, &m_Y, &m_Channels, STBI_rgb_alpha);
-		if (!imageData)
+		// Always decode to 4 channels, whatever the file has.
+		int channels{ 0 };
+		std::unique_ptr<unsigned char, decltype(&free)> pixels{ m_FileData.empty()
+			? stbi_load(m_FileName.c_str(), &m_X, &m_Y, &channels, STBI_rgb_alpha)
+			: stbi_load_from_memory(m_FileData.data(), m_FileData.size(), &m_X, &m_Y, &channels, STBI_rgb_alpha), free };
+		if (!pixels)
 		{
-			PLOG_ERROR << "Could not load a picture " << m_FileName << ": " << stbi_failure_reason();
-			return;
+			if (!m_FileName.empty() || !m_FileData.empty())
+			{
+				PLOG_ERROR << "Could not load a picture " << m_FileName << ": " << stbi_failure_reason();
+			}
+			// A single pixel will do for a plain colour, or for a surface without bumps.
+			m_X = m_Y = 1;
+			pixels.reset(static_cast<unsigned char*>(malloc(4)));
+			memset(pixels.get(), m_IsBumpMap ? 128 : 255, 4);
 		}
+		m_FileData.clear(); // no longer needed, and memory is tight
+		m_FileData.shrink_to_fit();
 
 		for (int channel = 0; channel < 3; channel++)
 		{
@@ -50,21 +64,68 @@ namespace model
 			}
 			for (int i = channel; i < m_X * m_Y * 4; i += 4)
 			{
-				imageData[i] = static_cast<stbi_uc>(imageData[i] * m_Tint[channel] + 0.5f);
+				pixels.get()[i] = static_cast<unsigned char>(pixels.get()[i] * m_Tint[channel] + 0.5f);
 			}
 		}
 
-		const bool hasAlpha = !m_IgnoreAlpha && (m_Channels == STBI_grey_alpha || m_Channels == STBI_rgb_alpha);
-		opengl::originalGlGenTextures(1, &m_TextureName);
-		opengl::originalGlBindTexture(GL_TEXTURE_2D, m_TextureName);
-		opengl::originalGlTexImage2D(GL_TEXTURE_2D, 0, hasAlpha ? GL_RGBA : GL_RGB, m_X, m_Y, 0, GL_RGBA, GL_UNSIGNED_BYTE, imageData);
-		stbi_image_free(imageData);
+		const bool hasAlpha = !m_IgnoreAlpha && (channels == STBI_grey_alpha || channels == STBI_rgb_alpha);
+		m_Format = m_IsBumpMap ? GL_COMPRESSED_RG_RGTC2 : hasAlpha ? GL_COMPRESSED_RGBA_S3TC_DXT5_EXT : GL_COMPRESSED_RGB_S3TC_DXT1_EXT;
+		const int blockSize = m_Format == GL_COMPRESSED_RGB_S3TC_DXT1_EXT ? 8 : 16;
+		int x = m_X;
+		int y = m_Y;
+		while (true)
+		{
+			// Every 4 by 4 pixels become a block. Those that stick out over the edge repeat the last pixel.
+			std::vector<unsigned char> blocks((x + 3) / 4 * ((y + 3) / 4) * blockSize);
+			unsigned char* block = blocks.data();
+			for (int top = 0; top < y; top += 4)
+			{
+				for (int left = 0; left < x; left += 4, block += blockSize)
+				{
+					unsigned char colours[16][4];
+					unsigned char directions[16][2];
+					for (int i = 0; i < 16; i++)
+					{
+						const int pixel = std::min(top + i / 4, y - 1) * x + std::min(left + i % 4, x - 1);
+						memcpy(colours[i], pixels.get() + pixel * 4, 4);
+						memcpy(directions[i], colours[i], 2);
+						if (!hasAlpha)
+						{
+							colours[i][3] = 255;
+						}
+					}
+					if (m_IsBumpMap)
+					{
+						stb_compress_bc5_block(block, directions[0]);
+					}
+					else
+					{
+						stb_compress_dxt_block(block, colours[0], hasAlpha, STB_DXT_HIGHQUAL);
+					}
+				}
+			}
+			m_Levels.push_back(std::move(blocks));
+			if (x == 1 && y == 1)
+			{
+				return;
+			}
+
+			const int halfX = std::max(x / 2, 1);
+			const int halfY = std::max(y / 2, 1);
+			pixels.reset(stbir_resize_uint8_linear(pixels.get(), x, y, 0, nullptr, halfX, halfY, 0, hasAlpha ? STBIR_RGBA : STBIR_4CHANNEL));
+			if (!pixels)
+			{
+				throw std::bad_alloc{};
+			}
+			x = halfX;
+			y = halfY;
+		}
 	}
 
 	CustomModel::CustomModel(std::string name)
 	{
 		m_Vertices = std::make_shared<std::vector<float>>();
-		m_UVs = std::make_shared<std::vector<float>>();
+		m_UVs.resize(1);
 		m_Normals = std::make_shared<std::vector<float>>();
 
 		const auto path = GetReplacementsFolder() / name;
@@ -103,7 +164,7 @@ namespace model
 			const float* uv = &mesh->texcoords[index.t * 2];
 			const float* normal = &mesh->normals[index.n * 3];
 			m_Vertices->insert(m_Vertices->end(), { position[0], position[1], position[2], 0.0f });
-			m_UVs->insert(m_UVs->end(), { uv[0], invertUVs ? 1 - uv[1] : uv[1] });
+			m_UVs[0].insert(m_UVs[0].end(), { uv[0], invertUVs ? 1 - uv[1] : uv[1] });
 			m_Normals->insert(m_Normals->end(), { normal[0], normal[1], normal[2] });
 		};
 
@@ -125,7 +186,7 @@ namespace model
 
 		Piece piece;
 		piece.m_Count = m_Vertices->size() / 4;
-		piece.m_Texture.m_FileName = std::filesystem::path(name).replace_extension(".png").string();
+		piece.m_Textures[Colour].m_FileName = std::filesystem::path(name).replace_extension(".png").string();
 		m_Pieces.push_back(piece);
 		return piece.m_Count > 0;
 	}
@@ -224,27 +285,10 @@ namespace model
 		return blend;
 	}
 
-	// A glTF material's colour, or its colour picture if it has one. (The other pictures are for lighting.)
-	static Texture GetTexture(const cgltf_material* material, const std::string& folder)
+	// Finds one of the pictures of a glTF material, if it has that one.
+	static void FindPicture(Texture& texture, const cgltf_texture_view& view, const std::string& folder)
 	{
-		// Plain colours tint a single white pixel, in the simplest format that stb_image can read.
-		static constexpr char whitePixel[]{ "P6 1 1 255 \xFF\xFF\xFF" };
-		Texture texture;
-		texture.m_FileData.assign(std::begin(whitePixel), std::end(whitePixel));
-		if (!material)
-		{
-			return texture;
-		}
-
-		const auto& colour = material->pbr_metallic_roughness;
-		for (int channel = 0; channel < 3; channel++)
-		{
-			// Unlike the values in a picture, this one is linear.
-			texture.m_Tint[channel] = std::pow(std::clamp(colour.base_color_factor[channel], 0.0f, 1.0f), 1 / 2.2f);
-		}
-		texture.m_IgnoreAlpha = material->alpha_mode == cgltf_alpha_mode_opaque;
-
-		const cgltf_image* image = colour.base_color_texture.texture ? colour.base_color_texture.texture->image : nullptr;
+		const cgltf_image* image = view.texture ? view.texture->image : nullptr;
 		if (image && image->buffer_view)
 		{
 			if (const auto* data = cgltf_buffer_view_data(image->buffer_view))
@@ -272,9 +316,27 @@ namespace model
 			std::string name{ image->uri };
 			name.resize(cgltf_decode_uri(name.data()));
 			texture.m_FileName = folder + "\\" + name;
-			texture.m_FileData.clear();
 		}
-		return texture;
+	}
+
+	static void ReadMaterial(Piece& piece, const cgltf_material& material, const std::string& folder)
+	{
+		auto& [colour, bumps, shine, glow] = piece.m_Textures;
+		const auto& surface = material.pbr_metallic_roughness;
+		piece.m_Material = material.name ? material.name : "";
+		for (int channel = 0; channel < 3; channel++)
+		{
+			// Unlike the values in a picture, these are linear.
+			colour.m_Tint[channel] = std::pow(std::clamp(surface.base_color_factor[channel], 0.0f, 1.0f), 1 / 2.2f);
+			glow.m_Tint[channel] = std::pow(std::clamp(material.emissive_factor[channel], 0.0f, 1.0f), 1 / 2.2f);
+		}
+		shine.m_Tint[1] = std::clamp(surface.roughness_factor, 0.0f, 1.0f);
+		shine.m_Tint[2] = std::clamp(surface.metallic_factor, 0.0f, 1.0f);
+		colour.m_IgnoreAlpha = material.alpha_mode == cgltf_alpha_mode_opaque;
+		FindPicture(colour, surface.base_color_texture, folder);
+		FindPicture(bumps, material.normal_texture, folder);
+		FindPicture(shine, surface.metallic_roughness_texture, folder);
+		FindPicture(glow, material.emissive_texture, folder);
 	}
 
 	// Loads the shape and colours of a .glb or .gltf file, as it stands without animation.
@@ -298,12 +360,29 @@ namespace model
 			return false;
 		}
 
+		// The game can switch a part from one UV map to another, so keep as many as any object has.
+		for (const auto& mesh : std::span{ data->meshes, data->meshes_count })
+		{
+			for (const auto& primitive : std::span{ mesh.primitives, mesh.primitives_count })
+			{
+				while (cgltf_find_accessor(&primitive, cgltf_attribute_type_texcoord, m_UVs.size()))
+				{
+					m_UVs.emplace_back();
+				}
+			}
+		}
+
 		const auto addTriangles = [&](const cgltf_primitive& primitive, const std::vector<Matrix>& placements)
 		{
-			const int uvSet = primitive.material ? primitive.material->pbr_metallic_roughness.base_color_texture.texcoord : 0;
 			const cgltf_accessor* positions = cgltf_find_accessor(&primitive, cgltf_attribute_type_position, 0);
 			const cgltf_accessor* normals = cgltf_find_accessor(&primitive, cgltf_attribute_type_normal, 0);
-			const cgltf_accessor* uvs = cgltf_find_accessor(&primitive, cgltf_attribute_type_texcoord, uvSet);
+			const int colourMap = primitive.material ? primitive.material->pbr_metallic_roughness.base_color_texture.texcoord : 0;
+			std::vector<const cgltf_accessor*> uvs{ cgltf_find_accessor(&primitive, cgltf_attribute_type_texcoord, colourMap) };
+			while (uvs.size() < m_UVs.size())
+			{
+				const cgltf_accessor* map = cgltf_find_accessor(&primitive, cgltf_attribute_type_texcoord, uvs.size());
+				uvs.push_back(map ? map : uvs[0]);
+			}
 			float position[3]{};
 			if (primitive.type != cgltf_primitive_type_triangles || primitive.has_draco_mesh_compression ||
 				!positions || !cgltf_accessor_read_float(positions, 0, position, 3))
@@ -327,22 +406,26 @@ namespace model
 				{
 					index = 0;
 				}
-				float normal[3]{}, uv[2]{};
+				float normal[3]{};
 				cgltf_accessor_read_float(positions, index, position, 3);
 				if (normals)
 				{
 					cgltf_accessor_read_float(normals, index, normal, 3);
-				}
-				if (uvs)
-				{
-					cgltf_accessor_read_float(uvs, index, uv, 2);
 				}
 				placement = GetVertexPlacement(placements, primitive, index);
 				const auto placed = place(position, 1);
 				const auto direction = place(normal, 0);
 				m_Vertices->insert(m_Vertices->end(), { placed[0], placed[1], placed[2], 0.0f });
 				m_Normals->insert(m_Normals->end(), direction.begin(), direction.end());
-				m_UVs->insert(m_UVs->end(), { uv[0], uv[1] });
+				for (size_t map = 0; map < uvs.size(); map++)
+				{
+					float uv[2]{};
+					if (uvs[map])
+					{
+						cgltf_accessor_read_float(uvs[map], index, uv, 2);
+					}
+					m_UVs[map].insert(m_UVs[map].end(), { uv[0], uv[1] });
+				}
 			}
 		};
 
@@ -382,7 +465,10 @@ namespace model
 			piece.m_Count = m_Vertices->size() / 4 - piece.m_First;
 			if (piece.m_Count > 0)
 			{
-				piece.m_Texture = GetTexture(material, folder);
+				if (material)
+				{
+					ReadMaterial(piece, *material, folder);
+				}
 				m_Pieces.push_back(std::move(piece));
 			}
 		}
@@ -392,6 +478,50 @@ namespace model
 			return node.name && _strnicmp(node.name, "bounds", 6) == 0 && (node.name[6] == '\0' || node.name[6] == '.');
 		});
 		return !m_Pieces.empty();
+	}
+
+	// Compresses the pictures of all models while the game goes on, as that takes a second or two.
+	static void CompressTextures(void)
+	{
+		static std::vector<std::pair<CustomModel*, Texture*>> work;
+		static std::atomic<size_t> next{ 0 };
+		for (const auto& customModel : customModels)
+		{
+			for (auto& piece : customModel->m_Pieces)
+			{
+				for (auto& texture : piece.m_Textures)
+				{
+					work.push_back({ customModel.get(), &texture });
+					customModel->m_TexturesLeft++;
+				}
+			}
+		}
+
+		const auto doWork = [](void*) -> DWORD
+		{
+			for (size_t i = next++; i < work.size(); i = next++)
+			{
+				try
+				{
+					work[i].second->Compress();
+					work[i].first->m_TexturesLeft--;
+				}
+				catch (const std::bad_alloc&)
+				{
+					PLOG_ERROR << "Not enough memory for the pictures of " << work[i].first->m_FileName;
+				}
+			}
+			return 0;
+		};
+		for (unsigned int i = 0; i < std::clamp(std::thread::hardware_concurrency(), 1u, 4u); i++)
+		{
+			HANDLE thread = CreateThread(NULL, 0, doWork, NULL, 0, NULL);
+			if (thread)
+			{
+				SetThreadPriority(thread, THREAD_PRIORITY_BELOW_NORMAL);
+				CloseHandle(thread);
+			}
+		}
 	}
 
 	void Initialise(void)
@@ -421,5 +551,6 @@ namespace model
 		{
 			PLOG_ERROR << "Could not read the replacements folder: " << error.message();
 		}
+		CompressTextures();
 	}
 }

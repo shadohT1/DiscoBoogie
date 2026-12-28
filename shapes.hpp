@@ -9,12 +9,22 @@
 // with the same name. Only knows the engine of Tribes 1.40 and 1.41.
 namespace shapes
 {
+	struct Object
+	{
+		const model::ObjectPiece* m_Piece{ nullptr };
+		// If it's for one of several pictures of the game that take turns: which one, and the one whose place they all take.
+		int m_Picture{ -1 };
+		int m_PlaceOf{ -1 };
+		bool m_IsShown{ true };
+	};
+
 	// What to draw in place of one part of the game's model.
 	struct PartReplacement
 	{
 		std::shared_ptr<model::CustomModel> m_CustomModel; // null if the game keeps its own part
-		std::vector<const model::ObjectPiece*> m_Objects;
+		std::vector<Object> m_Objects;
 		DirectX::XMFLOAT4X4 m_Placement{};
+		size_t m_UVMap{ 0 };
 	};
 
 	// Set while the game draws a part that a file replaces.

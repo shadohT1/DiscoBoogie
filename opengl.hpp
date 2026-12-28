@@ -6,11 +6,19 @@
 #define TEXCOORD_POINTER_STRIDE 0
 
 // Missing from opengl/gl.h
-#define GL_MAX_TEXTURE_UNITS 0x84E2
 #define GL_ARRAY_ELEMENT_LOCK_FIRST_EXT 0x81A8
 #define GL_ARRAY_ELEMENT_LOCK_COUNT_EXT 0x81A9
+#define GL_COMPRESSED_RGB_S3TC_DXT1_EXT 0x83F0
+#define GL_COMPRESSED_RGBA_S3TC_DXT5_EXT 0x83F3
+#define GL_MAX_TEXTURE_UNITS 0x84E2
+#define GL_TEXTURE_MAX_ANISOTROPY_EXT 0x84FE
 #define GL_ARRAY_BUFFER 0x8892
 #define GL_ARRAY_BUFFER_BINDING 0x8894
+#define GL_FRAGMENT_SHADER 0x8B30
+#define GL_VERTEX_SHADER 0x8B31
+#define GL_LINK_STATUS 0x8B82
+#define GL_CURRENT_PROGRAM 0x8B8D
+#define GL_COMPRESSED_RG_RGTC2 0x8DBD
 
 #include <atomic>
 #include "opengl/gl.h"
@@ -81,9 +89,6 @@ namespace opengl
 	typedef void(__stdcall* glBindTexture)(int, int);
 	extern glBindTexture originalGlBindTexture;
 	void __stdcall glBindTextureHook(int target, int texture);
-
-	typedef void(__stdcall* glTexImage2D)(unsigned int, int, int, int, int, int, int, int, void*);
-	extern glTexImage2D originalGlTexImage2D;
 
 	typedef void(__stdcall* glTexParameteri)(int, int, int);
 	extern glTexParameteri originalGlTexParameteri;
