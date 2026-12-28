@@ -2,6 +2,7 @@
 #include "opengl.hpp"
 #include "fingerprint.hpp"
 #include <plog/Log.h>
+#include <algorithm>
 #include <format>
 #include "model.hpp"
 #include "shapes.hpp"
@@ -37,6 +38,19 @@ namespace opengl
 	static void(__stdcall* multiTexCoord2fv)(GLenum target, const GLfloat* v){ nullptr };
 	static void(__stdcall* lockArrays)(GLint first, GLsizei count){ nullptr };
 	static void(__stdcall* unlockArrays)(void){ nullptr };
+	static void(__stdcall* bindBuffer)(GLenum target, GLuint buffer){ nullptr };
+
+	// Another plugin (TangerineTrees does this) can keep models in a buffer on the graphics card. While it draws one,
+	// the pointers below are only positions in that buffer, so nothing can be read through them.
+	static GLint GetSelectedBuffer(void)
+	{
+		GLint buffer{ 0 };
+		if (bindBuffer)
+		{
+			originalGlGetIntegerv(GL_ARRAY_BUFFER_BINDING, &buffer);
+		}
+		return buffer;
+	}
 
 	// Before every draw, the game sets a UV pointer for each texture layer: the model's own texture first
 	// (fingerprint::latestUVData), then effects such as fog. A draw without any is untextured.
@@ -275,7 +289,8 @@ namespace opengl
 		if (first >= 0 && count > 0 &&
 			static_cast<unsigned int>(count) >= fingerprint::drawarrays::Fingerprint::CountLowerBound &&
 			static_cast<unsigned int>(count) <= fingerprint::drawarrays::Fingerprint::CountUpperBound &&
-			static_cast<unsigned int>(mode) == fingerprint::drawarrays::Fingerprint::Mode)
+			static_cast<unsigned int>(mode) == fingerprint::drawarrays::Fingerprint::Mode &&
+			GetSelectedBuffer() == 0)
 		{
 			PLOG_DEBUG << std::format("Fingerprint found. Mode: {0}, First: {1}, Count: {2}",
 									  mode, first, count);
@@ -344,8 +359,14 @@ namespace opengl
 		}
 #endif
 
-		auto foundFingerprint{ fingerprint::drawarrays::CheckFingerprintFound(static_cast<unsigned int>(mode), first, count) };
-		auto customModel = foundFingerprint ? foundFingerprint->m_CustomModel : nullptr;
+		std::shared_ptr<model::CustomModel> customModel;
+		const auto& replacements = fingerprint::drawarrays::fingerprintReplacements;
+		const auto hasModel = [](const auto& replacement) { return replacement->m_CustomModel != nullptr; };
+		if (std::any_of(replacements.begin(), replacements.end(), hasModel) && GetSelectedBuffer() == 0)
+		{
+			auto foundFingerprint{ fingerprint::drawarrays::CheckFingerprintFound(static_cast<unsigned int>(mode), first, count) };
+			customModel = foundFingerprint ? foundFingerprint->m_CustomModel : nullptr;
+		}
 
 		if (customModel && customModel->m_SucessfullyLoadedModel)
 		{
@@ -491,6 +512,7 @@ namespace opengl
 			multiTexCoord2fv = reinterpret_cast<decltype(multiTexCoord2fv)>(wglGetProcAddress("glMultiTexCoord2fvARB"));
 			lockArrays = reinterpret_cast<decltype(lockArrays)>(wglGetProcAddress("glLockArraysEXT"));
 			unlockArrays = reinterpret_cast<decltype(unlockArrays)>(wglGetProcAddress("glUnlockArraysEXT"));
+			bindBuffer = reinterpret_cast<decltype(bindBuffer)>(wglGetProcAddress("glBindBufferARB"));
 			for (auto& customModel : model::customModels)
 			{
 				for (auto& piece : customModel->m_Pieces)

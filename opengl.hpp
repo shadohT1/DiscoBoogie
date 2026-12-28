@@ -9,6 +9,7 @@
 #define GL_MAX_TEXTURE_UNITS 0x84E2
 #define GL_ARRAY_ELEMENT_LOCK_FIRST_EXT 0x81A8
 #define GL_ARRAY_ELEMENT_LOCK_COUNT_EXT 0x81A9
+#define GL_ARRAY_BUFFER_BINDING 0x8894
 
 #include <atomic>
 #include "opengl/gl.h"
