@@ -371,7 +371,28 @@ namespace hud
             default: break;
             }
         }
-        return { { roundf(std::clamp(pos.x,0.f,dx)), roundf(std::clamp(pos.y,0.f,dy)) }, dim };
+        pos = { roundf(std::clamp(pos.x,0.f,dx)), roundf(std::clamp(pos.y,0.f,dy)) };
+
+        // Positions shrink with the screen but panels don't, so ones that join up at full size slide over each other in a
+        // small window. Push them back to the lip, in pixels, that their artwork shares.
+        // ponytail: also undoes a deeper overlap made on purpose; save the screen size with the layout if anyone wants that
+        static const struct { Part part, beside; bool across; float lip; } joints[] = {
+            {Health,Energy,false,1}, {Weapons,Items,false,4}, {Friendly,Clock,true,7}, {Enemy,Clock,true,7}
+        };
+        for (const auto& joint : joints)
+        {
+            if (joint.part != p || s.x < 0) continue; // the original positions are in pixels already
+            const auto [at,size] = Bounds(joint.beside);
+            const float lip = roundf(joint.lip*scale);
+            const float overX = std::min(pos.x+dim.x,at.x+size.x)-std::max(pos.x,at.x);
+            const float overY = std::min(pos.y+dim.y,at.y+size.y)-std::max(pos.y,at.y);
+            if (overX <= 0 || overY <= 0 || (joint.across ? overX : overY) <= lip) continue;
+            if (joint.across)
+                pos.x = std::clamp(pos.x+dim.x/2 < at.x+size.x/2 ? at.x-dim.x+lip : at.x+size.x-lip,0.f,dx);
+            else
+                pos.y = std::clamp(pos.y+dim.y/2 < at.y+size.y/2 ? at.y-dim.y+lip : at.y+size.y-lip,0.f,dy);
+        }
+        return { pos, dim };
     }
 
     static void Move(Part p, ImVec2 pos)
