@@ -50,7 +50,7 @@ namespace shapes
 	{
 		__try
 		{
-			const void* file = Read<const void*>(model, 0x94); // null for debris
+			const void* file = Read<const void*>(model, 0x94); // not null for debris, which shares it with the whole model
 			const void* shape = Read<const void*>(model, 0x88);
 			const int nameIndex = Read<short>(Read<const void*>(part, 0xC), 0);
 			if (!Read<bool>(part, 0x18) || !file || nameIndex < 0 || nameIndex >= Read<int>(shape, 0xA4))
@@ -596,6 +596,20 @@ namespace shapes
 		});
 	}
 
+	// Whether the model has all the nodes that FollowGame needs. The pieces of something blown apart don't: they share the
+	// shape and file of the whole model, but keep their nodes in another list and leave this one empty.
+	static bool HasNodes(const PartReplacement& replacement, const void* part, const void* model)
+	{
+		const int count = Read<const void*>(model, 0x3C) ? Read<int>(model, 0x2C) : 0;
+		const auto isThere = [count](int node) { return node >= 0 && node < count; };
+		return isThere(Read<const Part*>(part, 0xC)->m_Node) &&
+			std::all_of(replacement.m_Objects.begin(), replacement.m_Objects.end(), [&](const Object& object)
+			{
+				return (object.m_Node < 0 || isThere(object.m_Node)) &&
+					(!object.m_Bend || std::all_of(object.m_Bend->m_Nodes.begin(), object.m_Bend->m_Nodes.end(), isThere));
+			});
+	}
+
 	static PartReplacement* FindReplacement(const void* part, const void* model)
 	{
 		if (!CanReplace())
@@ -635,7 +649,8 @@ namespace shapes
 		const size_t index = (Read<const char*>(part, 0xC) - static_cast<const char*>(partList)) / sizeof(Part);
 		if (index >= match.m_Parts.size() || !match.m_Parts[index].m_CustomModel ||
 			match.m_Parts[index].m_CustomModel->m_TexturesLeft > 0 ||
-			(match.m_Parts[index].m_CustomModel->m_Bends && !opengl::CanBend()))
+			(match.m_Parts[index].m_CustomModel->m_Bends && !opengl::CanBend()) ||
+			!HasNodes(match.m_Parts[index], part, model))
 		{
 			return nullptr;
 		}
