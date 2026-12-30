@@ -396,3 +396,6 @@ FodyWeavers.xsd
 
 # JetBrains Rider
 *.sln.iml
+
+# Generated locally from the player's Tribes files
+/missions/DBNature.zip

@@ -1,0 +1,1077 @@
+// DBAll is a separate local host mission. Keep ordinary mission rotation untouched.
+if (!$DBAll::ready && getNumClients() == 0) {
+    exec("missions/DBAllShapes.cs");
+    if ($DBAll::declared)
+        $DBAll::ready = preloadServerDataBlocks();
+}
+if (!$DBAll::ready) {
+    echo("DBAll requires a fresh base server. Loading DBNature instead.");
+    exec("missions/DBNature.mis");
+}
+else {
+//--- export object begin ---//
+instant SimGroup "MissionGroup" {
+	instant SimGroup "Volumes" {
+		instant SimVolume "InterfaceVol" {
+			fileName = "Interface.zip";
+		};
+		instant SimVolume "entities" {
+			fileName = "Entities.zip";
+		};
+		instant SimVolume "World" {
+			fileName = "lushWorld.zip";
+		};
+		instant SimVolume "WorldTerrain" {
+			fileName = "lushTerrain.zip";
+		};
+		instant SimVolume "lushDML" {
+			fileName = "lushDML.zip";
+		};
+		instant SimVolume "savanaDML" {
+			fileName = "savanaDML.zip";
+		};
+		instant SimVolume "human1DML" {
+			fileName = "human1DML.zip";
+		};
+		instant SimVolume "mudDML" {
+			fileName = "mudDML.zip";
+		};
+		instant SimVolume "TedFile" {
+			fileName = "3_Vehicle.ted";
+		};
+		instant SimVolume "MissionLighting" {
+			fileName = "DBNature.zip";
+		};
+	};
+	instant SimGroup "World" {
+		instant SimPalette "Palette" {
+			fileName = "lush.day.ppl";
+		};
+		instant MissionCenterPos "MissionCenter" {
+			x = "-416";
+			y = "-192";
+			w = "512";
+			h = "512";
+		};
+	};
+	instant SimGroup "Landscape" {
+		instant Sky "Sky" {
+			dmlName = "litesky.dml";
+			skyColor = "0 0 0";
+			hazeColor = "0 0 0";
+			featurePosition = "0";
+			size = "800";
+			textures[0] = "0";
+			textures[1] = "1";
+			textures[2] = "2";
+			textures[3] = "3";
+			textures[4] = "4";
+			textures[5] = "5";
+			textures[6] = "6";
+			textures[7] = "7";
+			textures[8] = "8";
+			textures[9] = "9";
+			textures[10] = "10";
+			textures[11] = "11";
+			textures[12] = "12";
+			textures[13] = "13";
+			textures[14] = "14";
+			textures[15] = "15";
+			distance = "13000";
+		};
+		instant Planet "Sun" {
+			fileName = "";
+			azimuth = "60";
+			incidence = "40";
+			castShadows = "True";
+			useLensFlare = "False";
+			intensity = "0.70 0.70 0.70";
+			ambient = "0.36 0.36 0.36";
+			size = "2000";
+			distance = "11000";
+		};
+		instant SimTerrain "Terrain" {
+			tedFileName = "3_Vehicle.dtf";
+			visibleDistance = "62";
+			hazeDistance = "43";
+			hazeVerticalMin = "0";
+			hazeVerticalMax = "0";
+			perspectiveDistance = "100";
+			screenSize = "50";
+			contGravity = "0 0 -20";
+			contDrag = "0";
+			contHeight = "10000";
+			position = "-3072 -3072 0";
+			rotation = "0 0 0";
+		};
+	};
+	instant SimGroup "Lights";
+	instant SimGroup "Teams" {
+		instant TeamGroup "team0" {
+			instant SimGroup "DropPoints" {
+				instant SimGroup "Start" {
+					instant Marker "Spawn" {
+						dataBlock = "DropPointMarker";
+						name = "";
+						position = "-160 50 100.5";
+						rotation = "0 0 0";
+					};
+				};
+				instant SimGroup "Random" {
+					instant Marker "Respawn" {
+						dataBlock = "DropPointMarker";
+						name = "";
+						position = "-160 50 100.5";
+						rotation = "0 0 0";
+					};
+				};
+			};
+		};
+	};
+	instant SimGroup "ObserverDropPoints" {
+		instant Marker "Overview" {
+			dataBlock = "DropPointMarker";
+			name = "";
+			position = "-160 46 106";
+			rotation = "-0.19 0 0";
+		};
+	};
+	instant SimGroup "Nature" {
+		instant StaticShape "Foxtail" {
+			dataBlock = "PlantOne";
+			name = "Foxtail";
+			position = "-169 64 99.98";
+			rotation = "0 0 0";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "Bindweed" {
+			dataBlock = "PlantTwo";
+			name = "Bindweed";
+			position = "-164 64 99.98";
+			rotation = "0 0 0";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "San Pedro" {
+			dataBlock = "Cactus1";
+			name = "San Pedro";
+			position = "-160 64 100";
+			rotation = "0 0 0";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "Barrel" {
+			dataBlock = "Cactus2";
+			name = "Barrel";
+			position = "-156 64 100";
+			rotation = "0 0 0";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "Ocotillo" {
+			dataBlock = "Cactus3";
+			name = "Ocotillo";
+			position = "-151 64 100";
+			rotation = "0 0 0";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "Cascade" {
+			dataBlock = "SteamOnGrass2";
+			name = "Cascade";
+			position = "-170.75 74 100";
+			rotation = "0 0 0";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "Crown" {
+			dataBlock = "SteamOnGrass";
+			name = "Crown";
+			position = "-163.5 74 100";
+			rotation = "0 0 0";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "Wash" {
+			dataBlock = "SteamOnMud";
+			name = "Wash";
+			position = "-156.5 74 100";
+			rotation = "0 0 0";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "Delta" {
+			dataBlock = "SteamOnMud2";
+			name = "Delta";
+			position = "-149.25 74 100";
+			rotation = "0 0 0";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "Leeward" {
+			dataBlock = "TreeShape";
+			name = "Leeward";
+			position = "-183 74 100";
+			rotation = "0 0 0";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "Quill" {
+			dataBlock = "TreeShapeTwo";
+			name = "Quill";
+			position = "-137 74 100";
+			rotation = "0 0 0";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+	};
+	instant SimGroup "DBArmor" {
+		instant StaticShape "DBView001" {
+			dataBlock = "DBModel001";
+			name = "Light male";
+			position = "-166.088 40.9935 100.0171";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView002" {
+			dataBlock = "DBModel002";
+			name = "Light female";
+			position = "-163.0482 40.8726 100.0074";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView003" {
+			dataBlock = "DBModel003";
+			name = "Marine heavy";
+			position = "-160.0334 40.9554 100.0149";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView004" {
+			dataBlock = "DBModel004";
+			name = "Medium female";
+			position = "-157.0412 40.8503 99.9982";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView005" {
+			dataBlock = "DBModel005";
+			name = "Medium male";
+			position = "-154.0729 41.0224 100.0206";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+	};
+	instant SimGroup "DBWeapons" {
+		instant StaticShape "DBView006" {
+			dataBlock = "DBModel006";
+			name = "Disc launcher";
+			position = "-183.8173 47.0002 101.1666";
+			rotation = "0 0 1.570796";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView007" {
+			dataBlock = "DBModel007";
+			name = "Chaingun";
+			position = "-180.7788 47 101.1068";
+			rotation = "0 0 1.570796";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView008" {
+			dataBlock = "DBModel008";
+			name = "Plasma gun";
+			position = "-177.8407 47.0005 101.1785";
+			rotation = "0 0 1.570796";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView009" {
+			dataBlock = "DBModel009";
+			name = "Grenade launcher";
+			position = "-174.9369 46.9997 101.1764";
+			rotation = "0 0 1.570796";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView010" {
+			dataBlock = "DBModel010";
+			name = "Mortar gun";
+			position = "-171.8126 47.0008 101.0349";
+			rotation = "0 0 1.570796";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView011" {
+			dataBlock = "DBModel011";
+			name = "Laser rifle";
+			position = "-183.7789 41.9999 101.0529";
+			rotation = "0 0 1.570796";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView012" {
+			dataBlock = "DBModel012";
+			name = "Blaster";
+			position = "-180.8105 41.999 101.1481";
+			rotation = "0 0 1.570796";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView013" {
+			dataBlock = "DBModel013";
+			name = "Energy rifle";
+			position = "-177.6535 41.9992 101.1595";
+			rotation = "0 0 1.570796";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView014" {
+			dataBlock = "DBModel014";
+			name = "Targeting laser";
+			position = "-175.0814 42.0038 101.0752";
+			rotation = "0 0 1.570796";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView015" {
+			dataBlock = "DBModel015";
+			name = "Repair gun";
+			position = "-172.0802 42.0008 101.1588";
+			rotation = "0 0 1.570796";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+	};
+	instant SimGroup "DBAmmo" {
+		instant StaticShape "DBView016" {
+			dataBlock = "DBModel016";
+			name = "Discs";
+			position = "-187 37 101.0884";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView017" {
+			dataBlock = "DBModel017";
+			name = "Bullets";
+			position = "-184 36.9993 100.9552";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView018" {
+			dataBlock = "DBModel018";
+			name = "Plasma cells";
+			position = "-181 37 100.8682";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView019" {
+			dataBlock = "DBModel019";
+			name = "Grenades";
+			position = "-177.9999 36.9569 101.046";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView020" {
+			dataBlock = "DBModel020";
+			name = "Mortar shells";
+			position = "-175.0554 37.0002 100.9361";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView021" {
+			dataBlock = "DBModel021";
+			name = "Mine pack";
+			position = "-172 37 100.921";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+	};
+	instant SimGroup "DBEquipment" {
+		instant StaticShape "DBView034" {
+			dataBlock = "DBModel034";
+			name = "Repair kit";
+			position = "-183.0022 31.9964 100.8192";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView035" {
+			dataBlock = "DBModel035";
+			name = "Repair patch";
+			position = "-178.9964 31.9964 100.9459";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView036" {
+			dataBlock = "DBModel036";
+			name = "Force beacon";
+			position = "-174.9997 31.9998 101.0556";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+	};
+	instant SimGroup "DBPacks" {
+		instant StaticShape "DBView022" {
+			dataBlock = "DBModel022";
+			name = "Energy pack";
+			position = "-148.0011 47.0002 101.0705";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView023" {
+			dataBlock = "DBModel023";
+			name = "Shield pack";
+			position = "-145 47.0087 101.09";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView024" {
+			dataBlock = "DBModel024";
+			name = "Ammo pack";
+			position = "-142.0157 47.0261 101.0719";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView025" {
+			dataBlock = "DBModel025";
+			name = "Repair pack";
+			position = "-138.9997 47.0153 100.9774";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView026" {
+			dataBlock = "DBModel026";
+			name = "Jammer pack";
+			position = "-135.9986 47.0017 101.0503";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+	};
+	instant SimGroup "DBDeployables" {
+		instant StaticShape "DBView027" {
+			dataBlock = "DBModel027";
+			name = "Camera";
+			position = "-147.9735 42.0133 100.9599";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView028" {
+			dataBlock = "DBModel028";
+			name = "Motion sensor";
+			position = "-145.5002 41.9995 101.1094";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView029" {
+			dataBlock = "DBModel029";
+			name = "Pulse sensor";
+			position = "-143.0456 41.9989 101.0678";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView030" {
+			dataBlock = "DBModel030";
+			name = "Jammer";
+			position = "-140.5325 41.9999 101.0573";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView031" {
+			dataBlock = "DBModel031";
+			name = "Remote turret";
+			position = "-137.8887 42.1488 100.8975";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView032" {
+			dataBlock = "DBModel032";
+			name = "Remote ammo";
+			position = "-135.4979 42.0723 100.7441";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView033" {
+			dataBlock = "DBModel033";
+			name = "Remote inventory";
+			position = "-132.8829 41.9685 100.7054";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+	};
+	instant SimGroup "DBOrdnance" {
+		instant StaticShape "DBView037" {
+			dataBlock = "DBModel037";
+			name = "Grenade";
+			position = "-148 37 101.1679";
+			rotation = "0 0 1.570796";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView038" {
+			dataBlock = "DBModel038";
+			name = "Mine";
+			position = "-144.822 36.9921 100.9015";
+			rotation = "0 0 1.570796";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView039" {
+			dataBlock = "DBModel039";
+			name = "Flying disc";
+			position = "-142.0011 37.0011 101.153";
+			rotation = "0 0 1.570796";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView040" {
+			dataBlock = "DBModel040";
+			name = "Mortar shell";
+			position = "-139.0012 36.9964 101.1706";
+			rotation = "0 0 1.570796";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView041" {
+			dataBlock = "DBModel041";
+			name = "Rocket";
+			position = "-135.8754 36.9992 101.1464";
+			rotation = "0 0 1.570796";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+	};
+	instant SimGroup "DBStations" {
+		instant StaticShape "DBView042" {
+			dataBlock = "DBModel042";
+			name = "Command panel";
+			position = "-207.9998 49.9167 100.0239";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView043" {
+			dataBlock = "DBModel043";
+			name = "Inventory station";
+			position = "-200.9972 49.9071 99.9992";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView044" {
+			dataBlock = "DBModel044";
+			name = "Ammo station";
+			position = "-193.0373 50.5974 100.0149";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+	};
+	instant SimGroup "DBCargo" {
+		instant StaticShape "DBView050" {
+			dataBlock = "DBModel050";
+			name = "Flag stand";
+			position = "-209 59 100.017";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView051" {
+			dataBlock = "DBModel051";
+			name = "Tower switch";
+			position = "-204 58.995 100.002";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView052" {
+			dataBlock = "DBModel052";
+			name = "Cargo crate";
+			position = "-199.0176 59.0288 99.9995";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView053" {
+			dataBlock = "DBModel053";
+			name = "Liquid barrel";
+			position = "-193.9987 58.9557 99.9992";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+	};
+	instant SimGroup "DBPower" {
+		instant StaticShape "DBView045" {
+			dataBlock = "DBModel045";
+			name = "Generator";
+			position = "-221.028 68.9464 100.0319";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView046" {
+			dataBlock = "DBModel046";
+			name = "Portable generator";
+			position = "-213.9995 69.0284 99.9999";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView047" {
+			dataBlock = "DBModel047";
+			name = "Solar panel";
+			position = "-207.0085 69.0063 100.3232";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView048" {
+			dataBlock = "DBModel048";
+			name = "Large radar";
+			position = "-199.9847 68.7284 100.13";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView049" {
+			dataBlock = "DBModel049";
+			name = "Medium sensor";
+			position = "-192.9376 68.5814 100.056";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+	};
+	instant SimGroup "DBTurrets" {
+		instant StaticShape "DBView054" {
+			dataBlock = "DBModel054";
+			name = "Indoor gun";
+			position = "-222.1933 36.9137 100.0993";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView055" {
+			dataBlock = "DBModel055";
+			name = "ELF turret";
+			position = "-215.0078 37.0171 100.8911";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView056" {
+			dataBlock = "DBModel056";
+			name = "Mortar turret";
+			position = "-207.9959 37.5461 101.0016";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView057" {
+			dataBlock = "DBModel057";
+			name = "Plasma turret";
+			position = "-201.0035 37.1283 100.8843";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView058" {
+			dataBlock = "DBModel058";
+			name = "Missile turret";
+			position = "-192.9753 37.4893 100.7475";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+	};
+	instant SimGroup "DBAerials" {
+		instant StaticShape "DBView059" {
+			dataBlock = "DBModel059";
+			name = "Small antenna";
+			position = "-221.0235 80 100.0097";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView060" {
+			dataBlock = "DBModel060";
+			name = "Rod antenna";
+			position = "-213.985 80.0048 100.3342";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView061" {
+			dataBlock = "DBModel061";
+			name = "Array antenna";
+			position = "-206.6644 79.9629 99.9883";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView062" {
+			dataBlock = "DBModel062";
+			name = "Medium antenna";
+			position = "-200.0235 80 100.0097";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView063" {
+			dataBlock = "DBModel063";
+			name = "Large antenna";
+			position = "-193.0235 80 100.0097";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+	};
+	instant SimGroup "DBVehicles" {
+		instant StaticShape "DBView064" {
+			dataBlock = "DBModel064";
+			name = "Scout";
+			position = "-126.0605 53.3909 100.7595";
+			rotation = "0 0 3.141593";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView065" {
+			dataBlock = "DBModel065";
+			name = "Light personnel carrier";
+			position = "-114.0157 53.5392 100.5315";
+			rotation = "0 0 3.141593";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView066" {
+			dataBlock = "DBModel066";
+			name = "Heavy personnel carrier";
+			position = "-98.995 53.6488 100.52";
+			rotation = "0 0 3.141593";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+	};
+	instant SimGroup "DBVehicleStation" {
+		instant StaticShape "DBView067" {
+			dataBlock = "DBModel067";
+			name = "Vehicle console";
+			position = "-123.9947 36.273 100.1097";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView068" {
+			dataBlock = "DBModel068";
+			name = "Vehicle pad";
+			position = "-110 36 101.1211";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+	};
+	instant SimGroup "DBDoors" {
+		instant StaticShape "DBView069" {
+			dataBlock = "DBModel069";
+			name = "Door";
+			position = "-212.7503 91.9931 100";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView070" {
+			dataBlock = "DBModel070";
+			name = "Door";
+			position = "-210.25 92.0035 100";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView071" {
+			dataBlock = "DBModel071";
+			name = "Door";
+			position = "-199.9291 91.9804 100";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView072" {
+			dataBlock = "DBModel072";
+			name = "Door";
+			position = "-197.1872 92.0122 100";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView073" {
+			dataBlock = "DBModel073";
+			name = "Door";
+			position = "-186.2499 91.9912 100";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView074" {
+			dataBlock = "DBModel074";
+			name = "Door";
+			position = "-183.75 92.003 100";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView075" {
+			dataBlock = "DBModel075";
+			name = "Door";
+			position = "-170.741 91.9935 100";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView076" {
+			dataBlock = "DBModel076";
+			name = "Door";
+			position = "-168.25 91.9931 100";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView077" {
+			dataBlock = "DBModel077";
+			name = "Door";
+			position = "-220 106.0023 100";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView078" {
+			dataBlock = "DBModel078";
+			name = "Door";
+			position = "-207.6001 106.0039 100";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView079" {
+			dataBlock = "DBModel079";
+			name = "Door";
+			position = "-204.75 105.9888 100.7698";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView080" {
+			dataBlock = "DBModel080";
+			name = "Door";
+			position = "-194.9978 106 100";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView081" {
+			dataBlock = "DBModel081";
+			name = "Door";
+			position = "-187.7262 105.9836 99.9986";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView082" {
+			dataBlock = "DBModel082";
+			name = "Door";
+			position = "-180.4128 105.9857 100.0018";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView083" {
+			dataBlock = "DBModel083";
+			name = "Door";
+			position = "-171.3028 105.986 100";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView084" {
+			dataBlock = "DBModel084";
+			name = "Door";
+			position = "-167.7578 106.015 100";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+	};
+	instant SimGroup "DBLifts" {
+		instant StaticShape "DBView085" {
+			dataBlock = "DBModel085";
+			name = "Lift";
+			position = "-154.9922 91.0078 100";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView086" {
+			dataBlock = "DBModel086";
+			name = "Lift";
+			position = "-146.9902 91.0078 100";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView087" {
+			dataBlock = "DBModel087";
+			name = "Lift";
+			position = "-138.9902 91.0098 100";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView088" {
+			dataBlock = "DBModel088";
+			name = "Lift";
+			position = "-130 91.0098 100.0057";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView089" {
+			dataBlock = "DBModel089";
+			name = "Lift";
+			position = "-121 91 100";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView090" {
+			dataBlock = "DBModel090";
+			name = "Lift";
+			position = "-112 91 100";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView091" {
+			dataBlock = "DBModel091";
+			name = "Lift";
+			position = "-102.9922 91 100";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView092" {
+			dataBlock = "DBModel092";
+			name = "Lift";
+			position = "-94.9922 91 100";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView093" {
+			dataBlock = "DBModel093";
+			name = "Lift";
+			position = "-155 106 100";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView094" {
+			dataBlock = "DBModel094";
+			name = "Lift";
+			position = "-144.9843 106.0078 100";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView095" {
+			dataBlock = "DBModel095";
+			name = "Lift";
+			position = "-133.9843 106 100";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView096" {
+			dataBlock = "DBModel096";
+			name = "Lift";
+			position = "-124 106 100";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView097" {
+			dataBlock = "DBModel097";
+			name = "Lift";
+			position = "-113.9824 106.0176 100";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "DBView098" {
+			dataBlock = "DBModel098";
+			name = "Lift";
+			position = "-97.9686 107.0314 100";
+			rotation = "0 0 0.000000";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+	};
+};
+//--- export object end ---//
+exec("server/game/dm");
+$DMScoreLimit = 0;
+$Game::missionType = "DM";
+
+GameBase::playSequence(nameToID("MissionGroup/DBArmor/DBView001"), 0, "root");
+GameBase::playSequence(nameToID("MissionGroup/DBArmor/DBView002"), 0, "root");
+GameBase::playSequence(nameToID("MissionGroup/DBArmor/DBView003"), 0, "root");
+GameBase::playSequence(nameToID("MissionGroup/DBArmor/DBView004"), 0, "root");
+GameBase::playSequence(nameToID("MissionGroup/DBArmor/DBView005"), 0, "root");
+GameBase::playSequence(nameToID("MissionGroup/DBStations/DBView042"), 0, "power");
+GameBase::playSequence(nameToID("MissionGroup/DBStations/DBView043"), 0, "power");
+GameBase::playSequence(nameToID("MissionGroup/DBStations/DBView044"), 0, "power");
+GameBase::playSequence(nameToID("MissionGroup/DBPower/DBView045"), 0, "power");
+GameBase::playSequence(nameToID("MissionGroup/DBPower/DBView046"), 0, "power");
+GameBase::playSequence(nameToID("MissionGroup/DBPower/DBView047"), 0, "power");
+GameBase::playSequence(nameToID("MissionGroup/DBPower/DBView048"), 0, "power");
+GameBase::playSequence(nameToID("MissionGroup/DBPower/DBView049"), 0, "power");
+GameBase::playSequence(nameToID("MissionGroup/DBTurrets/DBView054"), 0, "power");
+GameBase::playSequence(nameToID("MissionGroup/DBTurrets/DBView055"), 0, "power");
+GameBase::playSequence(nameToID("MissionGroup/DBTurrets/DBView056"), 0, "power");
+GameBase::playSequence(nameToID("MissionGroup/DBTurrets/DBView057"), 0, "power");
+GameBase::playSequence(nameToID("MissionGroup/DBTurrets/DBView058"), 0, "power");
+GameBase::playSequence(nameToID("MissionGroup/DBAerials/DBView059"), 0, "power");
+GameBase::playSequence(nameToID("MissionGroup/DBAerials/DBView060"), 0, "power");
+GameBase::playSequence(nameToID("MissionGroup/DBAerials/DBView061"), 0, "power");
+GameBase::playSequence(nameToID("MissionGroup/DBAerials/DBView062"), 0, "power");
+GameBase::playSequence(nameToID("MissionGroup/DBAerials/DBView063"), 0, "power");
+GameBase::playSequence(nameToID("MissionGroup/DBVehicles/DBView064"), 0, "idle");
+GameBase::playSequence(nameToID("MissionGroup/DBVehicles/DBView065"), 0, "idle");
+GameBase::playSequence(nameToID("MissionGroup/DBVehicles/DBView066"), 0, "idle");
+}

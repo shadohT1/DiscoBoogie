@@ -19,6 +19,21 @@ Make a folder named `replacements` beside `Tribes.exe` and put a `.glb` or `.glt
 - **Second UV map:** the game switches some parts to another UV map, like the plasma gun's cell while it reloads. The same UV map of the file is used then, if there is one.
 - **Damage:** the burn marks that the game paints on damaged stations, sensors and turrets don't show on your models.
 
+## Solo test maps
+
+The [missions](missions) folder contains two maps for checking replacements. Each display uses the stock model until its replacement loads. The model files are separate.
+
+1. Close Tribes. In PowerShell, open this project's folder and run `.\missions\New-DBNatureZip.ps1 'D:\Tribes\base\Entities.zip'` with the path to your own game archive. This creates `DBNature.zip` beside the maps and leaves the game archive untouched.
+2. Put the two `.mis` files, the two `.dsc` files, `DBAllShapes.cs` and the generated `DBNature.zip` in the game's `base\missions` folder. Keep both maps together. DBAll uses DBNature as its fallback.
+3. Start a fresh solo game in **Base → Host Server**. Press **Insert** in game to toggle model names.
+
+| Type | Map | What to look for |
+| --- | --- | --- |
+| Model Test | DBAll | 109 stationary displays. Nature is ahead, with doors and lifts beyond the trees. Turn around for armor and gear. Base equipment is on the left of spawn and vehicles are on the right. |
+| Deathmatch | DBNature | Five plants, four steam vents and two trees directly ahead of spawn. |
+
+Both maps need a stock fallback for Foxtail's missing texture. If you prefer to make the ZIP by hand, take `plant.png` from your own `base\Entities.zip` and put it in a new `DBNature.zip` as the only entry, named `plant@.png` at the root. This uses Bindweed's texture until Foxtail's own model loads. Keep this ZIP local.
+
 ## Tools
 
 These Blender scripts make the files for the eight weapons from their remakes, which aren't in this repository. The mortar needs its picture painted first, which takes a few minutes.

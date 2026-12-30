@@ -1,0 +1,222 @@
+//--- export object begin ---//
+instant SimGroup "MissionGroup" {
+	instant SimGroup "Volumes" {
+		instant SimVolume "InterfaceVol" {
+			fileName = "Interface.zip";
+		};
+		instant SimVolume "entities" {
+			fileName = "Entities.zip";
+		};
+		instant SimVolume "World" {
+			fileName = "lushWorld.zip";
+		};
+		instant SimVolume "WorldTerrain" {
+			fileName = "lushTerrain.zip";
+		};
+		instant SimVolume "lushDML" {
+			fileName = "lushDML.zip";
+		};
+		instant SimVolume "savanaDML" {
+			fileName = "savanaDML.zip";
+		};
+		instant SimVolume "human1DML" {
+			fileName = "human1DML.zip";
+		};
+		instant SimVolume "mudDML" {
+			fileName = "mudDML.zip";
+		};
+		instant SimVolume "TedFile" {
+			fileName = "3_Vehicle.ted";
+		};
+		instant SimVolume "MissionLighting" {
+			fileName = "DBNature.zip";
+		};
+	};
+	instant SimGroup "World" {
+		instant SimPalette "Palette" {
+			fileName = "lush.day.ppl";
+		};
+		instant MissionCenterPos "MissionCenter" {
+			x = "-416";
+			y = "-192";
+			w = "512";
+			h = "512";
+		};
+	};
+	instant SimGroup "Landscape" {
+		instant Sky "Sky" {
+			dmlName = "litesky.dml";
+			skyColor = "0 0 0";
+			hazeColor = "0 0 0";
+			featurePosition = "0";
+			size = "800";
+			textures[0] = "0";
+			textures[1] = "1";
+			textures[2] = "2";
+			textures[3] = "3";
+			textures[4] = "4";
+			textures[5] = "5";
+			textures[6] = "6";
+			textures[7] = "7";
+			textures[8] = "8";
+			textures[9] = "9";
+			textures[10] = "10";
+			textures[11] = "11";
+			textures[12] = "12";
+			textures[13] = "13";
+			textures[14] = "14";
+			textures[15] = "15";
+			distance = "13000";
+		};
+		instant Planet "Sun" {
+			fileName = "";
+			azimuth = "60";
+			incidence = "40";
+			castShadows = "True";
+			useLensFlare = "False";
+			intensity = "0.70 0.70 0.70";
+			ambient = "0.36 0.36 0.36";
+			size = "2000";
+			distance = "11000";
+		};
+		instant SimTerrain "Terrain" {
+			tedFileName = "3_Vehicle.dtf";
+			visibleDistance = "500";
+			hazeDistance = "250";
+			hazeVerticalMin = "0";
+			hazeVerticalMax = "0";
+			perspectiveDistance = "100";
+			screenSize = "50";
+			contGravity = "0 0 -20";
+			contDrag = "0";
+			contHeight = "10000";
+			position = "-3072 -3072 0";
+			rotation = "0 0 0";
+		};
+	};
+	instant SimGroup "Lights";
+	instant SimGroup "Teams" {
+		instant TeamGroup "team0" {
+			instant SimGroup "DropPoints" {
+				instant SimGroup "Start" {
+					instant Marker "Spawn" {
+						dataBlock = "DropPointMarker";
+						name = "";
+						position = "-160 50 100.5";
+						rotation = "0 0 0";
+					};
+				};
+				instant SimGroup "Random" {
+					instant Marker "Respawn" {
+						dataBlock = "DropPointMarker";
+						name = "";
+						position = "-160 50 100.5";
+						rotation = "0 0 0";
+					};
+				};
+			};
+		};
+	};
+	instant SimGroup "ObserverDropPoints" {
+		instant Marker "Overview" {
+			dataBlock = "DropPointMarker";
+			name = "";
+			position = "-160 46 106";
+			rotation = "-0.19 0 0";
+		};
+	};
+	instant SimGroup "Nature" {
+		instant StaticShape "Foxtail" {
+			dataBlock = "PlantOne";
+			name = "Foxtail";
+			position = "-169 64 99.98";
+			rotation = "0 0 0";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "Bindweed" {
+			dataBlock = "PlantTwo";
+			name = "Bindweed";
+			position = "-164 64 99.98";
+			rotation = "0 0 0";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "San Pedro" {
+			dataBlock = "Cactus1";
+			name = "San Pedro";
+			position = "-160 64 100";
+			rotation = "0 0 0";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "Barrel" {
+			dataBlock = "Cactus2";
+			name = "Barrel";
+			position = "-156 64 100";
+			rotation = "0 0 0";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "Ocotillo" {
+			dataBlock = "Cactus3";
+			name = "Ocotillo";
+			position = "-151 64 100";
+			rotation = "0 0 0";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "Cascade" {
+			dataBlock = "SteamOnGrass2";
+			name = "Cascade";
+			position = "-170.75 74 100";
+			rotation = "0 0 0";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "Crown" {
+			dataBlock = "SteamOnGrass";
+			name = "Crown";
+			position = "-163.5 74 100";
+			rotation = "0 0 0";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "Wash" {
+			dataBlock = "SteamOnMud";
+			name = "Wash";
+			position = "-156.5 74 100";
+			rotation = "0 0 0";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "Delta" {
+			dataBlock = "SteamOnMud2";
+			name = "Delta";
+			position = "-149.25 74 100";
+			rotation = "0 0 0";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "Leeward" {
+			dataBlock = "TreeShape";
+			name = "Leeward";
+			position = "-183 74 100";
+			rotation = "0 0 0";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+		instant StaticShape "Quill" {
+			dataBlock = "TreeShapeTwo";
+			name = "Quill";
+			position = "-137 74 100";
+			rotation = "0 0 0";
+			destroyable = "False";
+			deleteOnDestroy = "False";
+		};
+	};
+};
+//--- export object end ---//
+exec("server/game/dm");
+$DMScoreLimit = 0;
+$Game::missionType = "DM";
