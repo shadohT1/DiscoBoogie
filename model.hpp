@@ -46,7 +46,7 @@ namespace model
 
 		// The picture is either a file or, if it came inside a model, the contents of one. Without either it's white.
 		std::string m_FileName;
-		std::vector<unsigned char> m_FileData;
+		Stored m_FileData;
 		float m_Tint[3]{ 1, 1, 1 };
 		bool m_IgnoreAlpha{ true };
 		bool m_IsBumpMap{ false };
@@ -133,6 +133,7 @@ namespace model
 		std::vector<ObjectPiece> m_ObjectPieces; // empty for .obj files
 		std::vector<Joint> m_Joints;
 		std::vector<Animation> m_Animations;
+		std::vector<std::string> m_Kept; // parts that the game goes on drawing: the file has an object with their name after "keep "
 		bool m_HasBounds{ false }; // TribesToBlender attaches what it imports to an object with this name
 		std::shared_ptr<std::vector<float>> m_Vertices;
 		std::vector<std::vector<float>> m_UVs; // one list for each UV map

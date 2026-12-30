@@ -58,12 +58,18 @@ namespace model
 	{
 		// Always decode to 4 channels, whatever the file has.
 		int channels{ 0 };
-		std::unique_ptr<unsigned char, decltype(&free)> pixels{ m_FileData.empty()
-			? stbi_load(m_FileName.c_str(), &m_X, &m_Y, &channels, STBI_rgb_alpha)
-			: stbi_load_from_memory(m_FileData.data(), m_FileData.size(), &m_X, &m_Y, &channels, STBI_rgb_alpha), free };
+		const bool isInside = m_FileData.m_Size > 0;
+		const auto file = isInside ? m_FileData.Look() : nullptr;
+		if (isInside && !file)
+		{
+			throw std::bad_alloc{};
+		}
+		std::unique_ptr<unsigned char, decltype(&free)> pixels{ isInside
+			? stbi_load_from_memory(reinterpret_cast<const unsigned char*>(file.get()), m_FileData.m_Size, &m_X, &m_Y, &channels, STBI_rgb_alpha)
+			: stbi_load(m_FileName.c_str(), &m_X, &m_Y, &channels, STBI_rgb_alpha), free };
 		if (!pixels)
 		{
-			if (!m_FileName.empty() || !m_FileData.empty())
+			if (!m_FileName.empty() || isInside)
 			{
 				PLOG_ERROR << "Could not load a picture " << m_FileName << ": " << stbi_failure_reason();
 			}
@@ -72,8 +78,7 @@ namespace model
 			pixels.reset(static_cast<unsigned char*>(malloc(4)));
 			memset(pixels.get(), m_IsBumpMap ? 128 : 255, 4);
 		}
-		m_FileData.clear(); // no longer needed, and memory is tight
-		m_FileData.shrink_to_fit();
+		m_FileData = {}; // no longer needed
 
 		for (int channel = 0; channel < 3; channel++)
 		{
@@ -373,9 +378,10 @@ namespace model
 		const cgltf_image* image = view.texture ? view.texture->image : nullptr;
 		if (image && image->buffer_view)
 		{
-			if (const auto* data = cgltf_buffer_view_data(image->buffer_view))
+			const auto* data = cgltf_buffer_view_data(image->buffer_view);
+			if (data && image->buffer_view->size > 0)
 			{
-				texture.m_FileData.assign(data, data + image->buffer_view->size);
+				texture.m_FileData.Put(data, image->buffer_view->size);
 			}
 		}
 		else if (image && image->uri && strncmp(image->uri, "data:", 5) == 0)
@@ -386,10 +392,10 @@ namespace model
 			const char* text = comma ? comma + 1 : "";
 			const size_t size = strcspn(text, "=") * 3 / 4;
 			void* data{ nullptr };
-			if (cgltf_load_buffer_base64(&options, size, text, &data) == cgltf_result_success)
+			if (size > 0 && cgltf_load_buffer_base64(&options, size, text, &data) == cgltf_result_success)
 			{
-				texture.m_FileData.assign(static_cast<unsigned char*>(data), static_cast<unsigned char*>(data) + size);
-				free(data);
+				const std::unique_ptr<void, decltype(&free)> picture{ data, free };
+				texture.m_FileData.Put(data, size);
 			}
 		}
 		else if (image && image->uri)
@@ -656,6 +662,13 @@ namespace model
 			// Blender adds .001 and so on to a name that it already has.
 			return node.name && _strnicmp(node.name, "bounds", 6) == 0 && (node.name[6] == '\0' || node.name[6] == '.');
 		});
+		for (const auto& node : std::span{ data->nodes, data->nodes_count })
+		{
+			if (node.name && _strnicmp(node.name, "keep ", 5) == 0)
+			{
+				m_Kept.push_back(node.name + 5);
+			}
+		}
 		m_Joints = ReadJoints(*data);
 		m_Animations = ReadAnimations(*data);
 		return !m_Pieces.empty();
@@ -680,7 +693,7 @@ namespace model
 					{
 						Texture skin = piece.m_Textures[Colour]; // for its tint
 						skin.m_FileName = picture;
-						skin.m_FileData.clear();
+						skin.m_FileData = {};
 						skin.m_Skin = name;
 						piece.m_Textures.push_back(std::move(skin));
 					}

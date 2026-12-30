@@ -305,8 +305,15 @@ namespace shapes
 			int m_Version{ 0 }; // the version's top node, or 0 for the box around the model, which the game never draws
 			std::string m_Keys[2]; // without and with its number
 		};
-		// Parts that start hidden are effects, such as the flashes of a gun. The game keeps its own.
-		const auto isEffect = [&](size_t part) { return (shape.m_Parts[part].m_Flags & 1) != 0; };
+		// Parts that start hidden are effects, such as the flashes of a gun. The game keeps its own, and those that the file
+		// asks it to keep.
+		const auto isEffect = [&](size_t part)
+		{
+			const auto& text = shape.m_Names.at(shape.m_Parts[part].m_Name).m_Text;
+			const auto key = GetKey(std::string(text, strnlen(text, sizeof(text))), false);
+			return (shape.m_Parts[part].m_Flags & 1) != 0 ||
+				std::any_of(customModel->m_Kept.begin(), customModel->m_Kept.end(), [&](const std::string& name) { return GetKey(name, false) == key; });
+		};
 		std::vector<PartInfo> parts;
 		std::map<int, size_t> mainParts; // the part of each version that is nearest to the top
 		for (const Part& part : shape.m_Parts)
@@ -440,7 +447,9 @@ namespace shapes
 			return count;
 		};
 
-		// The node with the name of an object or of the nearest that it is attached to, or -1 if a part has that name.
+		// The node with the name of an object or of the nearest that it is attached to, or -1 if a part has that name. What
+		// moves by itself also goes along with an object that shows and moves with a part, like a flame on a jet that turns.
+		// Something empty with the name of a part only tells when to show what's attached to it.
 		const auto findCarrier = [&](const std::vector<std::string>& names, size_t first, int version)
 		{
 			const auto findNamesake = [&](const auto& list, const std::string& name)
@@ -456,10 +465,13 @@ namespace shapes
 				}
 				return -1;
 			};
-			for (size_t i = first; i < names.size() && findNamesake(parts, names[i]) < 0; i++)
+			for (size_t i = first; i < names.size(); i++)
 			{
-				const int node = findNamesake(nodes, names[i]);
-				if (node >= 0)
+				const int part = findNamesake(parts, names[i]);
+				const auto isHolder = [&](const model::ObjectPiece& piece) { return std::equal(piece.m_Names.begin(), piece.m_Names.end(), names.begin() + i, names.end()); };
+				const bool carries = first > 0 && std::any_of(customModel->m_ObjectPieces.begin(), customModel->m_ObjectPieces.end(), isHolder);
+				const int node = part < 0 ? findNamesake(nodes, names[i]) : carries ? shape.m_Parts[part].m_Node : -1;
+				if (part >= 0 || node >= 0)
 				{
 					return node;
 				}
