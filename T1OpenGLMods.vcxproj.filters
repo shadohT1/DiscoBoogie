@@ -19,9 +19,6 @@
     <ClCompile Include="imgui\imgui.cpp">
       <Filter>imgui</Filter>
     </ClCompile>
-    <ClCompile Include="imgui\imgui_demo.cpp">
-      <Filter>imgui</Filter>
-    </ClCompile>
     <ClCompile Include="imgui\imgui_draw.cpp">
       <Filter>imgui</Filter>
     </ClCompile>
@@ -40,13 +37,31 @@
     <ClCompile Include="opengl.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="picker.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="hud.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="hud_draw.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="hud_native.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="user32.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="customs.cpp">
+    <ClCompile Include="Detours\src\detours.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="draw.cpp">
+    <ClCompile Include="Detours\src\disasm.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="Detours\src\modules.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="direct_mouse.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="fingerprint.cpp">
@@ -63,10 +78,19 @@
     <ClInclude Include="opengl.hpp">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="user32.hpp">
+    <ClInclude Include="picker.hpp">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="draw.hpp">
+    <ClInclude Include="hud.hpp">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="hud_internal.hpp">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="hud_layer.hpp">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="user32.hpp">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="fingerprint.hpp">

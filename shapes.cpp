@@ -1,4 +1,7 @@
+#define NOMINMAX
 #include "shapes.hpp"
+#include "picker.hpp"
+#include "hud.hpp"
 #include <Windows.h>
 #include <algorithm>
 #include <cctype>
@@ -552,10 +555,13 @@ namespace shapes
 	// The .glb or .gltf file that is named like a model: chaingun.glb for chaingun.DTS.
 	static std::shared_ptr<model::CustomModel> FindFile(const std::string& shapeName)
 	{
+		const auto stem = CutExtension(shapeName);
+		if (const auto* choice = picker::Override(stem))
+			return *choice;
 		for (const auto& customModel : model::customModels)
 		{
 			if (!customModel->m_ObjectPieces.empty() &&
-				_stricmp(CutExtension(customModel->m_FileName).c_str(), CutExtension(shapeName).c_str()) == 0)
+				_stricmp(CutExtension(customModel->m_FileName).c_str(), stem.c_str()) == 0)
 			{
 				return customModel;
 			}
@@ -572,22 +578,30 @@ namespace shapes
 			wglGetCurrentContext() != nullptr;
 	}
 
+	// The game may keep the same shape loaded through many changes of replacement.
+	struct Match
+	{
+		const void* m_File{ nullptr };
+		const void* m_PartList{ nullptr };
+		int m_PartCount{ 0 };
+		std::string m_Stem;
+		std::vector<PartReplacement> m_Parts;
+	};
+	static std::unordered_map<const void*, Match> matches;
+
+	void ForgetShape(const std::string& shape)
+	{
+		std::erase_if(matches, [&shape](const auto& entry) {
+			return _stricmp(entry.second.m_Stem.c_str(), shape.c_str()) == 0;
+		});
+	}
+
 	static PartReplacement* FindReplacement(const void* part, const void* model)
 	{
-		if (model::customModels.empty() || !CanReplace())
+		if (!CanReplace())
 		{
 			return nullptr;
 		}
-
-		// Sharing out takes a while, so remember the result for as long as the game has the same model in the same place.
-		struct Match
-		{
-			const void* m_File{ nullptr };
-			const void* m_PartList{ nullptr };
-			int m_PartCount{ 0 };
-			std::vector<PartReplacement> m_Parts;
-		};
-		static std::unordered_map<const void*, Match> matches;
 
 		const void* shape = Read<const void*>(model, 0x88);
 		const void* file = Read<const void*>(model, 0x94);
@@ -602,7 +616,7 @@ namespace shapes
 			{
 				return nullptr;
 			}
-			match = { file, partList, partCount };
+			match = { file, partList, partCount, CutExtension(fileName) };
 			const auto customModel = FindFile(fileName);
 			Shape copy;
 			if (customModel && CopyShape(shape, Read<const void*>(model, 0x8C), copy))
@@ -778,34 +792,80 @@ namespace shapes
 		DetourAttach(&(PVOID&)originalRenderModel, RenderModelHook);
 	}
 
-	void DrawWindow(void)
+	static void DrawInspector()
 	{
-		// Below the other windows, down to the bottom of the screen.
-		ImGui::SetNextWindowPos(ImVec2(60, 240), ImGuiCond_FirstUseEver);
-		ImGui::SetNextWindowSize(ImVec2(260, ImGui::GetIO().DisplaySize.y - 260), ImGuiCond_FirstUseEver);
-		ImGui::Begin("Models on screen");
-		if (!originalRenderPart)
-		{
-			ImGui::TextUnformatted("Needs Tribes 1.40 or 1.41.");
-		}
-		else if (!CanReplace())
-		{
-			ImGui::TextWrapped("Can't swap models, because $pref::OpenGL::useMultiTexturing isn't True or "
-							   "$pref::OpenGL::singlePassThreshold isn't 0.");
-		}
+		static ImGuiTextFilter filter;
+		const auto count = std::to_string(drawnParts.size()) + " visible";
+		hud::SectionHeader("SCENE","Model inspector",count.c_str());
+		ImGui::SetNextItemWidth(-1);
+		if (ImGui::InputTextWithHint("##scene","Filter by model, replacement or part",filter.InputBuf,
+			sizeof(filter.InputBuf),ImGuiInputTextFlags_EscapeClearsAll))
+			filter.Build();
+		if (!ImGui::BeginTable("##sceneList",2,ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY)) return;
+		ImGui::TableSetupColumn("Game model");
+		ImGui::TableSetupColumn("Replacement");
+		ImGui::TableSetupScrollFreeze(0,1);
+		ImGui::TableHeadersRow();
+		bool shown = false;
 		for (const auto& [fileName, partNames] : drawnParts)
 		{
-			const auto customModel = FindFile(fileName);
-			const auto title = customModel ? fileName + " -> " + customModel->m_FileName : fileName;
-			if (ImGui::CollapsingHeader(title.c_str()))
-			{
-				for (const auto& partName : partNames)
+			const auto custom = FindFile(fileName);
+			const char* replacement = custom ? custom->m_FileName.c_str() : "Stock";
+			if (!filter.PassFilter(fileName.c_str()) && !filter.PassFilter(replacement) &&
+				std::none_of(partNames.begin(),partNames.end(),[](const auto& part) { return filter.PassFilter(part.c_str()); }))
+				continue;
+			shown = true;
+			ImGui::TableNextRow();
+			ImGui::TableSetColumnIndex(0);
+			const bool open = ImGui::TreeNodeEx(fileName.c_str(),ImGuiTreeNodeFlags_SpanAvailWidth |
+				ImGuiTreeNodeFlags_FramePadding | ImGuiTreeNodeFlags_NoTreePushOnOpen,"%s",fileName.c_str());
+			ImGui::SetItemTooltip("%s (%d parts)",fileName.c_str(),int(partNames.size()));
+			ImGui::TableNextColumn();
+			if (custom) hud::RowLabel(replacement,ImGui::GetContentRegionAvail().x);
+			else ImGui::TextDisabled("Stock");
+			if (open)
+				for (const auto& part : partNames)
 				{
-					ImGui::TextUnformatted(partName.c_str());
+					ImGui::TableNextRow();
+					ImGui::TableSetColumnIndex(0);
+					ImGui::TextDisabled("      %s",part.c_str());
 				}
+		}
+		if (!shown)
+		{
+			ImGui::TableNextColumn();
+			ImGui::TextDisabled(drawnParts.empty() ? "No visible models" : "No matches");
+		}
+		ImGui::EndTable();
+	}
+
+	void DrawWindow(void)
+	{
+		static auto page = hud::Page::Replacements;
+		const auto screen = ImGui::GetIO().DisplaySize;
+		ImGui::SetNextWindowPos(ImVec2(18, 36), ImGuiCond_FirstUseEver);
+		ImGui::SetNextWindowSize(ImVec2(std::min(448.f, screen.x - 36), std::min(410.f, screen.y - 50)), ImGuiCond_FirstUseEver);
+		ImGui::SetNextWindowSizeConstraints({ 386, 220 }, { FLT_MAX, FLT_MAX });
+		hud::PushMenuStyle();
+		if (ImGui::Begin("DiscoBoogie"))
+		{
+			if (!originalRenderPart)
+				ImGui::TextUnformatted("Needs Tribes 1.40 or 1.41.");
+			else if (!CanReplace())
+				ImGui::TextWrapped("Model swaps require useMultiTexturing = True and singlePassThreshold = 0.");
+
+			page = hud::MenuTabs(page);
+			ImGui::PushID(int(page));
+			switch (page)
+			{
+			case hud::Page::Replacements: picker::DrawPicker(); break;
+			case hud::Page::Editor: hud::Editor(); break;
+			case hud::Page::Scene: DrawInspector(); break;
 			}
+			ImGui::PopID();
 		}
 		ImGui::End();
+		hud::PopMenuStyle();
 		drawnParts.clear();
 	}
 }

@@ -399,3 +399,9 @@ FodyWeavers.xsd
 
 # Generated locally from the player's Tribes files
 /missions/DBNature.zip
+/replacements/
+/config/FieldHUD.ini
+/config/FieldHUD.ini.tmp
+/config/Modules/FieldHUD/*.png
+/FieldHUD/
+/dist/

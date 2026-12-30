@@ -59,5 +59,6 @@ namespace shapes
 	// Call inside a Detours transaction. Does nothing if the game isn't a version we know.
 	void AttachHook(void);
 
+	void ForgetShape(const std::string& shape);
 	void DrawWindow(void);
 }

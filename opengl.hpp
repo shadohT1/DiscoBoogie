@@ -30,8 +30,11 @@
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
+namespace model { class CustomModel; }
+
 namespace opengl
 {
+	void ReleaseBuffers(model::CustomModel& model);
 	extern std::atomic<bool> showImGuiMenu;
 
 	bool CanBend(void); // whether the graphics card can draw models with bones

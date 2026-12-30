@@ -10,6 +10,12 @@ namespace user32
 	extern WNDPROC originalWNDPROCCallBack;
 
 	void AttachToGameWindow(void);
+	void UpdateMenuCursor();
+	void AttachMouseHooks();
+	void BeginMenuMouse(HWND window);
+	void EndMenuMouse(HWND window);
+	bool FilterMenuMouse(UINT msg, WPARAM wParam, LPARAM lParam);
+	void SubmitMenuPosition();
 
 	typedef HHOOK(__stdcall* SetWindowsHookExW)(int idHook, HOOKPROC lpfn, HINSTANCE hmod, DWORD dwThreadId);
 	extern SetWindowsHookExW originalSetWindowsHookExW;

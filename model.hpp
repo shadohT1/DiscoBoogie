@@ -43,6 +43,7 @@ namespace model
 		int m_X{ 0 };
 		int m_Y{ 0 };
 		unsigned int m_TextureName{ 0 };
+		int m_BaseLevel{ 0 }; // finest level uploaded in the current GL context
 
 		// The picture is either a file or, if it came inside a model, the contents of one. Without either it's white.
 		std::string m_FileName;
@@ -143,9 +144,9 @@ namespace model
 		Stored m_Corners; // what was in the four above: all places, then all normals, then each UV map, then all shares
 		size_t m_CornerCount{ 0 };
 		unsigned int m_Buffer{ 0 }; // the graphics card's copy of the corners
-		Scale m_Scale{ 0.1, 0.1, 0.1 };
-		Rotate m_Rotate{ -3.896, 1, 0, 0 };
-		Translate m_Translate = { 0, 0.476,0 };
+		Scale m_Scale{ 0.1f, 0.1f, 0.1f };
+		Rotate m_Rotate{ -3.896f, 1, 0, 0 };
+		Translate m_Translate{ 0, 0.476f, 0 };
 		bool m_SucessfullyLoadedModel{ false };
 		std::string m_FileName;
 		std::atomic<int> m_TexturesLeft{ 0 }; // still to be compressed; until then the game keeps its own model
@@ -158,10 +159,12 @@ namespace model
 	};
 
 	extern std::vector<std::shared_ptr<CustomModel>> customModels;
+	std::filesystem::path GetReplacementsFolder();
 
 	// The game puts a skin on by showing blue.marmor in place of base.marmor, and so on. Pictures with such names do the
 	// same for a surface whose material has the name of the base one.
 	bool IsSkinOf(const std::string& picture, const std::string& material);
+	void AddSkins(CustomModel& file, const std::vector<std::string>& pictures);
 
 	void Initialise(void);
 }

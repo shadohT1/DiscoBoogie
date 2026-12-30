@@ -24,7 +24,7 @@ namespace model
 
 	std::vector<std::shared_ptr<CustomModel>> customModels;
 
-	static std::filesystem::path GetReplacementsFolder(void)
+	std::filesystem::path GetReplacementsFolder(void)
 	{
 		char executeablePath[MAX_PATH]{};
 		GetModuleFileNameA(NULL, executeablePath, MAX_PATH);
@@ -582,7 +582,7 @@ namespace model
 					m_Shares.resize(m_Vertices->size() / 4 * 8); // whatever is stiff has none
 					for (const auto& share : shares)
 					{
-						m_Shares.push_back(share.second);
+						m_Shares.push_back(static_cast<float>(share.second));
 					}
 					for (const auto& share : shares)
 					{
@@ -680,23 +680,20 @@ namespace model
 		return dot != std::string::npos && _stricmp(material.c_str(), ("base" + picture.substr(dot)).c_str()) == 0;
 	}
 
-	static void FindSkins(const std::vector<std::string>& pictures)
+	void AddSkins(CustomModel& file, const std::vector<std::string>& pictures)
 	{
-		for (const auto& customModel : customModels)
+		for (auto& piece : file.m_Pieces)
 		{
-			for (auto& piece : customModel->m_Pieces)
+			for (const auto& picture : pictures)
 			{
-				for (const auto& picture : pictures)
+				const auto name = std::filesystem::path(picture).stem().string();
+				if (IsSkinOf(name, piece.m_Material))
 				{
-					const auto name = std::filesystem::path(picture).stem().string();
-					if (IsSkinOf(name, piece.m_Material))
-					{
-						Texture skin = piece.m_Textures[Colour]; // for its tint
-						skin.m_FileName = picture;
-						skin.m_FileData = {};
-						skin.m_Skin = name;
-						piece.m_Textures.push_back(std::move(skin));
-					}
+					Texture skin = piece.m_Textures[Colour]; // for its tint
+					skin.m_FileName = picture;
+					skin.m_FileData = {};
+					skin.m_Skin = name;
+					piece.m_Textures.push_back(std::move(skin));
 				}
 			}
 		}
@@ -781,7 +778,8 @@ namespace model
 		{
 			PLOG_ERROR << "Could not read the replacements folder: " << error.message();
 		}
-		FindSkins(pictures);
+		for (auto& file : customModels)
+			AddSkins(*file, pictures);
 		CompressTextures();
 	}
 }

@@ -8,6 +8,8 @@
 #include <format>
 #include "model.hpp"
 #include "shapes.hpp"
+#include "picker.hpp"
+#include "hud.hpp"
 #include "user32.hpp"
 
 namespace opengl
@@ -19,13 +21,12 @@ namespace opengl
 	bool textureCoordArrayEnabled{ false };
 	bool normalArrayEnabled{ false };
 
-	auto scale = model::Scale{ 0.1, 0.1, 0.1 };
-	auto translate = model::Translate{ 0, 3.485,0 };
-	auto rotate = model::Rotate{ 81.818, 1, 0, 0};
-
-	//fingerprint::NormalData latestNormalData;
-
 	static bool isNewContext{ true };
+	// Fullscreen Alt-Tab can create a temporary windowed context and then
+	// a new fullscreen one. Wait for an actual replacement draw in each.
+	static bool lightPending{ false };
+	static bool restoringModels{ false }, drewModels{ false };
+	static size_t detailBytes{ 0 };
 	static thread_local bool inImGuiRender{ false };
 
 	struct ScopedImGuiRender
@@ -226,11 +227,6 @@ void main()
 	static GLint bendsLocation{ 0 };
 	static GLint bonesLocation{ 0 };
 
-	bool CanBend(void)
-	{
-		return lightProgram != 0;
-	}
-
 	// The texture layers for the pictures of a surface. The game has its own on the first, and effects such as fog after it.
 	static constexpr int textureLayers[model::TextureCount]{ 0, 3, 4, 5 };
 	// The layers whose UVs are the numbers of the bones that a corner is attached to, and how much it follows each.
@@ -282,6 +278,16 @@ void main()
 		bendsLocation = getUniformLocation(program, "bends");
 		bonesLocation = getUniformLocation(program, "bones");
 		lightProgram = program;
+	}
+
+	bool CanBend(void)
+	{
+		if (lightPending)
+		{
+			lightPending = false;
+			PrepareLight();
+		}
+		return lightProgram != 0;
 	}
 
 	// Another plugin (TangerineTrees does this) can keep models in a buffer on the graphics card. While it draws one,
@@ -368,6 +374,25 @@ void main()
 		}
 	};
 
+	void ReleaseBuffers(model::CustomModel& model)
+	{
+		if (model.m_Buffer != 0)
+		{
+			deleteBuffers(1, &model.m_Buffer);
+			model.m_Buffer = 0;
+		}
+		for (auto& piece : model.m_Pieces)
+		{
+			for (auto& texture : piece.m_Textures)
+			{
+				if (originalGlDeleteTextures && texture.m_TextureName != 0)
+					originalGlDeleteTextures(1, &texture.m_TextureName);
+				texture.m_TextureName = 0;
+				texture.m_BaseLevel = 0;
+			}
+		}
+	}
+
 	wglMakeCurrent originalWglMakeCurrent{ nullptr };
 	BOOL __stdcall wglMakeCurrentHook(HDC hdc, HGLRC hglrc) {
 		HGLRC prevHglrc = wglGetCurrentContext();
@@ -379,25 +404,13 @@ void main()
 			}
 			if (prevHglrc != nullptr)
 			{
+				restoringModels = restoringModels || drewModels || lightProgram != 0;
+				drewModels = lightPending = false;
+				detailBytes = 0;
+				hud::Release();
 				for (auto& customModel : model::customModels)
-				{
-					if (customModel->m_Buffer != 0)
-					{
-						deleteBuffers(1, &customModel->m_Buffer);
-						customModel->m_Buffer = 0;
-					}
-					for (auto& piece : customModel->m_Pieces)
-					{
-						for (auto& texture : piece.m_Textures)
-						{
-							if (originalGlDeleteTextures && texture.m_TextureName != 0)
-							{
-								originalGlDeleteTextures(1, &texture.m_TextureName);
-							}
-							texture.m_TextureName = 0;
-						}
-					}
-				}
+					ReleaseBuffers(*customModel);
+				picker::ReleaseBuffers();
 				if (lightProgram != 0)
 				{
 					deleteProgram(lightProgram);
@@ -414,70 +427,32 @@ void main()
 		return res;
 	}
 
-	static void DrawMenu(void)
+	static void DrawOverlay(bool menu)
 	{
 		if (ImGui::GetIO().BackendRendererUserData == nullptr)
 		{
+			hud::LoadFonts();
 			ImGui_ImplOpenGL2_Init();
 		}
-		ScopedImGuiRender imguiGuard;
 		ImGui_ImplOpenGL2_NewFrame();
-		ImGui_ImplWin32_NewFrame();
+		if (menu)
+		{
+			user32::UpdateMenuCursor();
+			ImGui_ImplWin32_NewFrame();
+			user32::SubmitMenuPosition();
+		}
+		else
+		{
+			// A passive HUD must never poll or reposition the Windows mouse.
+			RECT area{};
+			GetClientRect(user32::gameHWND, &area);
+			ImGui::GetIO().DisplaySize = { float(area.right),float(area.bottom) };
+		}
 		ImGui::NewFrame();
 
-		//ImGui::ShowDemoWindow();
-#ifdef _DEBUG
-		//fingerprint::drawarrays::DrawWindow();
-#endif
-		{
-			ImGui::Begin("Fingerprint replacements");
-			std::vector<const char*> customModelNames;
-			for (const auto& customModel : model::customModels)
-			{
-				customModelNames.push_back(customModel->m_FileName.c_str());
-			}
-			static std::vector<int> customModelIndexs;
-			customModelIndexs.resize(fingerprint::drawarrays::fingerprintReplacements.size(), -1);
-
-			// const auto& fingerprintReplacement : fingerprint::drawarrays::fingerprintReplacements
-			for (int i = 0; i < fingerprint::drawarrays::fingerprintReplacements.size(); i++)
-			{
-				int& customModelIndex = customModelIndexs[i];
-				auto& fingerprintReplacement = fingerprint::drawarrays::fingerprintReplacements[i];
-				//ImGui::CollapsingHeader(fingerprintReplacement->m_FingerprintIdentifier.m_IdentifierName.c_str());
-				if (ImGui::CollapsingHeader(fingerprintReplacement->m_FingerprintIdentifier.m_IdentifierName.c_str()))
-				{
-					if (ImGui::Combo(std::string{ "CustomModel" }.
-									 append("##").append(fingerprintReplacement->m_FingerprintIdentifier.m_IdentifierName)
-									 .c_str(),
-									 &customModelIndex, customModelNames.data(), customModelNames.size()))
-					{
-						fingerprintReplacement->m_CustomModel = model::customModels[customModelIndex];
-					}
-				}
-			}
-			ImGui::End();
-		}
-
-		{
-			ImGui::SetNextWindowPos(ImVec2(320, 60), ImGuiCond_FirstUseEver); // beside the other window, not on top of it
-			ImGui::Begin("Custom models");
-			for (const auto& customModel : model::customModels)
-			{
-				if (ImGui::CollapsingHeader(customModel->m_FileName.c_str()))
-				{
-					ImGui::SliderFloat3(std::string{ "Scale" }.append("##").append(customModel->m_FileName).c_str(),
-										&customModel->m_Scale.x, -10, 10);
-					ImGui::SliderFloat3(std::string{ "Translate" }.append("##").append(customModel->m_FileName).c_str(),
-										&customModel->m_Translate.x, -10, 10);
-					ImGui::SliderFloat4(std::string{ "Rotate" }.append("##").append(customModel->m_FileName).c_str(),
-										&customModel->m_Rotate.a, -360, 360);
-				}
-			}
-			ImGui::End();
-		}
-
-		shapes::DrawWindow();
+		if (menu)
+			shapes::DrawWindow();
+		hud::Draw();
 
 		ImGui::EndFrame();
 		ImGui::Render();
@@ -505,25 +480,64 @@ void main()
 		{
 			user32::AttachToGameWindow();
 		}
-		if (showImGuiMenu && wglGetCurrentContext() != nullptr)
+		if (wglGetCurrentContext() != nullptr)
 		{
-			DrawMenu();
+			if (drewModels) restoringModels = false;
+			drewModels = false;
+			detailBytes = 0;
+			picker::Update();
+			ScopedImGuiRender imguiGuard;
+			const bool menu = showImGuiMenu;
+			if (user32::gameHWND && (hud::BeginFrame(menu) || menu))
+				DrawOverlay(menu);
 		}
 
 #ifdef _DEBUG
-		/*fingerprint::reset();*/
 		fingerprint::drawarrays::foundFingerprints.clear();
 #endif
 
 		return originalWglSwapBuffers(arg1);
 	}
 
-	// Selects a picture for drawing. If this OpenGL context doesn't have it yet, that first hands it over.
-	static void BindTexture(model::Texture& texture)
+	// Keep the original mip numbers so each compressed level is sent only
+	// once. Both the tail and each subsequent extension form a complete chain.
+	static void UploadLevels(model::Texture& texture, const char* blocks, int first, int end)
+	{
+		constexpr GLenum baseLevel = 0x813C; // GL_TEXTURE_BASE_LEVEL
+		for (int level = 0; level < first; ++level)
+			blocks += texture.m_LevelSizes[level];
+		for (int level = first; level < end; ++level)
+		{
+			compressedTexImage2D(GL_TEXTURE_2D, level, texture.m_Format, std::max(texture.m_X >> level, 1),
+								 std::max(texture.m_Y >> level, 1), 0, texture.m_LevelSizes[level], blocks);
+			blocks += texture.m_LevelSizes[level];
+		}
+		if (first != texture.m_BaseLevel)
+			originalGlTexParameteri(GL_TEXTURE_2D, baseLevel, first);
+		texture.m_BaseLevel = first;
+	}
+
+	static void BindTexture(model::Texture& texture, bool cutout)
 	{
 		if (texture.m_TextureName != 0)
 		{
 			originalGlBindTexture(GL_TEXTURE_2D, texture.m_TextureName);
+			if (!texture.m_BaseLevel || restoringModels) return;
+
+			// Only promote visible textures. No queued pointers can outlive a
+			// picker change or a second Alt-Tab. Allow one oversized level to
+			// make progress even when it exceeds the whole frame's allowance.
+			constexpr size_t budget = 4 * 1024 * 1024;
+			int first = texture.m_BaseLevel;
+			size_t bytes = detailBytes;
+			while (first && (!bytes || bytes + texture.m_LevelSizes[first-1] <= budget))
+				bytes += texture.m_LevelSizes[--first];
+			if (first == texture.m_BaseLevel) return;
+			if (const auto levels = texture.m_Levels.Look())
+			{
+				UploadLevels(texture,levels.get(),first,texture.m_BaseLevel);
+				detailBytes = bytes;
+			}
 			return;
 		}
 		const auto levels = texture.m_Levels.Look();
@@ -539,13 +553,13 @@ void main()
 		{
 			originalGlTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, 8); // or a gun's barrel turns to mush
 		}
-		const char* blocks = levels.get();
-		for (size_t level = 0; level < texture.m_LevelSizes.size(); level++)
-		{
-			compressedTexImage2D(GL_TEXTURE_2D, level, texture.m_Format, std::max(texture.m_X >> level, 1),
-								 std::max(texture.m_Y >> level, 1), 0, texture.m_LevelSizes[level], blocks);
-			blocks += texture.m_LevelSizes[level];
-		}
+		// Keep alpha-tested silhouettes exact. Initial loading, the fallback
+		// renderer and normal play still start at the original resolution.
+		int first = 0;
+		if (restoringModels && !cutout && lightProgram)
+			while ((std::max(texture.m_X,texture.m_Y) >> first) > 512)
+				++first;
+		UploadLevels(texture,levels.get(),first,int(texture.m_LevelSizes.size()));
 	}
 
 	// Selects the corners of a model, with one of its UV maps, and likewise hands them over first if needed.
@@ -585,6 +599,8 @@ void main()
 	// Draws a whole model or, given a part, the objects that take the place of that part.
 	static void DrawReplacement(model::CustomModel& customModel, int first, const shapes::PartReplacement* part = nullptr)
 	{
+		CanBend();
+		drewModels = true;
 		ScopedGLState state;
 
 		// Effects such as fog have a value for each vertex of the original, so give the whole model the first one.
@@ -634,7 +650,7 @@ void main()
 			for (int i = lightProgram != 0 ? model::TextureCount : 1; i-- > 0;)
 			{
 				SelectLayer(GL_TEXTURE0 + textureLayers[i]);
-				BindTexture(piece.m_Textures[i == model::Colour ? colour : i]);
+				BindTexture(piece.m_Textures[i == model::Colour ? colour : i],i == model::Colour && piece.m_Cutoff > 0);
 			}
 			if (lightProgram != 0)
 			{
@@ -924,7 +940,7 @@ void main()
 		{
 			isNewContext = false;
 			FindExtensions();
-			PrepareLight();
+			lightPending = true;
 		}
 		return originalGlBindTexture(target, texture);
 	}

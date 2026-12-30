@@ -20,8 +20,8 @@ namespace fingerprint
 		decltype(Fingerprint::CountUpperBound) Fingerprint::CountUpperBound{ 0 };
 		decltype(Fingerprint::Mode) Fingerprint::Mode{ 4 };
 
-		decltype(FingerprintIdentifier::VertexValueDelta) FingerprintIdentifier::VertexValueDelta{ 0.001 };
-		decltype(FingerprintIdentifier::UVValueDelta) FingerprintIdentifier::UVValueDelta{ 0.001 };
+		decltype(FingerprintIdentifier::VertexValueDelta) FingerprintIdentifier::VertexValueDelta{ 0.001f };
+		decltype(FingerprintIdentifier::UVValueDelta) FingerprintIdentifier::UVValueDelta{ 0.001f };
 
 		std::vector<Fingerprint> foundFingerprints;
 		std::unordered_map<unsigned int, std::unordered_map<unsigned int, std::vector<std::shared_ptr<FingerprintReplacement>>>> modeToCountToFingerprintReplacements;
@@ -39,7 +39,7 @@ namespace fingerprint
 				ImGui::SliderInt("Count (Lower Bound)", (int*)&Fingerprint::CountLowerBound, 0, 1000);
 				ImGui::SliderInt("Count (Upper Bound)", (int*)&Fingerprint::CountUpperBound, 0, 1000);
 
-				for (int i = 0; i < foundFingerprints.size(); i++)
+				for (size_t i = 0; i < foundFingerprints.size(); i++)
 				{
 					auto& fingerprint = foundFingerprints[i];
 					auto indexString = to_string(i);
@@ -164,7 +164,7 @@ namespace fingerprint
 															append(to_string(count)).
 															append("##").append(to_string(mode)).c_str()))
 								{
-									for (int i = 0; i < fingerprintReplacements.size(); i++)
+									for (size_t i = 0; i < fingerprintReplacements.size(); i++)
 									{
 										auto& fingerprintReplacement = fingerprintReplacements[i];
 										auto& fingerprintIdentifier = fingerprintReplacement->m_FingerprintIdentifier;
@@ -191,16 +191,6 @@ namespace fingerprint
 			ImGui::End();
 		}
 
-		//void AddFingerprintReplacement(unsigned int mode, unsigned int count, FingerprintReplacement& fingerprintReplacement)
-		//{
-		//	//modeToCountToFingerprintReplacements[mode][count].push_back(fingerprintReplacement);
-		//}
-
-		//void AddFingerprintReplacement(FingerprintReplacement& fingerprintReplacement)
-		//{
-		//	//modeToCountToFingerprintReplacements[fingerprintReplacement.m_FingerprintIdentifier.m_Mode][fingerprintReplacement.m_FingerprintIdentifier.m_Count].push_back(fingerprintReplacement);
-		//}
-
 		void AddFingerprintReplacement(std::shared_ptr<FingerprintReplacement> fingerprintReplacement)
 		{
 			if (!fingerprintReplacement)
@@ -213,93 +203,24 @@ namespace fingerprint
 
 		void Initialise(void)
 		{
-			auto spinfusorMainFingerprintReplacement = std::make_shared<FingerprintReplacement>();
-			auto& spinfusorMainFingerprintIdentifer = spinfusorMainFingerprintReplacement->m_FingerprintIdentifier;
-			spinfusorMainFingerprintIdentifer.m_IdentifierName = string{ "Main spinfusor body" };
-			spinfusorMainFingerprintIdentifer.m_Mode = 4;
-			spinfusorMainFingerprintIdentifer.m_Count = -1;
-			spinfusorMainFingerprintIdentifer.m_IndexUV = { {0, {0.946972, 0.325699}} };
-			//spinfusorMainFingerprintReplacement->m_CustomModel = std::make_shared<model::CustomModel>("mp5.obj");
-			AddFingerprintReplacement(spinfusorMainFingerprintReplacement);
-
-			//model::customModels.push_back(spinfusorMainFingerprintReplacement.m_CustomModel);
-			//auto spinfusorDiscFingerprint1Replacement = FingerprintReplacement{};
-			//auto& spinfusorDiscFingerprint1Identifer = spinfusorDiscFingerprint1Replacement.m_FingerprintIdentifier;
-			//spinfusorDiscFingerprint1Identifer.m_IdentifierName = string{ "Spinfusir disc body 1" };
-			//spinfusorDiscFingerprint1Identifer.m_Mode = 4;
-			//spinfusorDiscFingerprint1Identifer.m_Count = 90;
-			//spinfusorDiscFingerprint1Identifer.m_IndexVertex = { {0, {-0.000559, -0.000559, 0.081636, 0}} };
-			//AddFingerprintReplacement(spinfusorDiscFingerprint1Identifer.m_Mode,
-			//						  spinfusorDiscFingerprint1Identifer.m_Count,
-			//						  spinfusorDiscFingerprint1Replacement);
-
-			auto spinfusorDiscFingerprint2Replacement = std::make_shared<FingerprintReplacement>();
-			auto& spinfusorDiscFingerprint2Identifer = spinfusorDiscFingerprint2Replacement->m_FingerprintIdentifier;
-			spinfusorDiscFingerprint2Identifer.m_IdentifierName = string{ "Spinfusor disc" };
-			spinfusorDiscFingerprint2Identifer.m_Mode = 4;
-			spinfusorDiscFingerprint2Identifer.m_Count = -1;
-			spinfusorDiscFingerprint2Identifer.m_IndexUV = { {0, {0.219318, 0.846034}} };
-			//spinfusorDiscFingerprint2Replacement.m_CustomModel = std::make_shared<model::CustomModel>("cube.obj");
-			AddFingerprintReplacement(spinfusorDiscFingerprint2Replacement);
-
-			//auto chaingunFingerprintReplacement = FingerprintReplacement{};
-			//auto& chaingunFingerprintReplacementIdentifer = spinfusorDiscFingerprint2Replacement.m_FingerprintIdentifier;
-			//chaingunFingerprintReplacementIdentifer.m_IdentifierName = string{ "Chaingun" };
-			//chaingunFingerprintReplacementIdentifer.m_Mode = 4;
-			//chaingunFingerprintReplacementIdentifer.m_Count = -1;
-			//chaingunFingerprintReplacementIdentifer.m_IndexUV = { {0, {0.549891, 0.375469}} };
-			////spinfusorDiscFingerprint2Replacement.m_CustomModel = std::make_shared<model::CustomModel>("cube.obj");
-			//AddFingerprintReplacement(spinfusorDiscFingerprint2Identifer.m_Mode,
-			//						  spinfusorDiscFingerprint2Identifer.m_Count,
-			//						  spinfusorDiscFingerprint2Replacement);
-		
-			
-			auto chaingunFingerprintPiece1Replacement = std::make_shared<FingerprintReplacement>();
-																			/*FingerprintReplacement{ {"Chaingun piece 1",
-																			4,
-																			18 * 0 - 1,
-																			{},
-																			{{0, {0.579140, 0.787832}}}},
-																			nullptr};*/
-			chaingunFingerprintPiece1Replacement->m_FingerprintIdentifier = FingerprintIdentifier{ "Chaingun piece 1",
-																			4,
-																			18 * 0 - 1,
-																			{},
-																			{{0, {0.579140, 0.787832} }} };
-			AddFingerprintReplacement(chaingunFingerprintPiece1Replacement);
-
-			auto chaingunFingerprintPiece2Replacement = std::make_shared<FingerprintReplacement>();
-			chaingunFingerprintPiece2Replacement->m_FingerprintIdentifier = FingerprintIdentifier{ "Chaingun piece 2",
-																			4,
-																			42 * 0 - 1,
-																			{},
-																			{{0, {0.831307, 0.565450}}} };
-			AddFingerprintReplacement(chaingunFingerprintPiece2Replacement);
-
-			auto chaingunFingerprintBarrelReplacement = std::make_shared<FingerprintReplacement>();
-			chaingunFingerprintBarrelReplacement->m_FingerprintIdentifier = FingerprintIdentifier{ "Chaingun Barrel",
-																			4,
-																			84 * 0 - 1,
-																			{},
-																			{{0, {0.140749, 0.985437}}} };
-			AddFingerprintReplacement(chaingunFingerprintBarrelReplacement);
-
-			auto chaingunFingerprintPiece3Replacement = std::make_shared<FingerprintReplacement>();
-			chaingunFingerprintPiece3Replacement->m_FingerprintIdentifier = FingerprintIdentifier{ "Chaingun piece 3",
-																			4,
-																			147 * 0 - 1,
-																			{},
-																			{{0, {0.549891, 0.375469}}} };
-			//chaingunFingerprintPiece3Replacement->m_CustomModel = std::make_shared<model::CustomModel>("mp5.obj");
-			AddFingerprintReplacement(chaingunFingerprintPiece3Replacement);
-
-
+			// The wildcard count lets each UV signature match multiple detail levels.
+			const auto add = [](const char* name, float u, float v)
+			{
+				auto replacement = std::make_shared<FingerprintReplacement>();
+				auto& id = replacement->m_FingerprintIdentifier;
+				id.m_IdentifierName = name;
+				id.m_Mode = GL_TRIANGLES;
+				id.m_Count = -1;
+				id.m_IndexUV = {{0, {u, v}}};
+				AddFingerprintReplacement(replacement);
+			};
+			add("Main spinfusor body", 0.946972f, 0.325699f);
+			add("Spinfusor disc", 0.219318f, 0.846034f);
+			add("Chaingun piece 1", 0.579140f, 0.787832f);
+			add("Chaingun piece 2", 0.831307f, 0.565450f);
+			add("Chaingun Barrel", 0.140749f, 0.985437f);
+			add("Chaingun piece 3", 0.549891f, 0.375469f);
 		}
-
-		/*void reset(void)
-		{
-			foundFingerprints.clear();
-		}*/
 
 		static bool MatchesReplacement(
 			const std::shared_ptr<FingerprintReplacement>& replacement,

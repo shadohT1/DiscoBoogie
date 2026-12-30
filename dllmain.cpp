@@ -38,24 +38,13 @@ DWORD WINAPI OnDLLProcessAttach(LPVOID)
 	ImGuiIO& io = ImGui::GetIO();
 	io.IniFilename = NULL;  // disable ini loading
 
+	// DirectInput may register its mouse hook while the replacement files are loading.
+	user32::AttachMouseHooks();
 	fingerprint::drawarrays::Initialise();
 	model::Initialise();
 
 	DetourTransactionBegin();
 	DetourUpdateThread(GetCurrentThread());
-
-	auto moduleUser32 = GetModuleHandle("User32.dll");
-	if (moduleUser32)
-	{
-		PLOG_INFO << "Successfully found User32.dll module";
-
-		user32::originalSetWindowsHookExW = reinterpret_cast<user32::SetWindowsHookExW>(GetProcAddress(moduleUser32, "SetWindowsHookExW"));
-		DetourAttach(&(PVOID&)user32::originalSetWindowsHookExW, user32::SetWindowsHookExWHook);
-	}
-	else
-	{
-		PLOG_ERROR << "Failed to find User32.dll module";
-	}
 
 	auto moduleOpenGL32 = GetModuleHandle("opengl32.dll");
 
