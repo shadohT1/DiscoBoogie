@@ -159,7 +159,7 @@ namespace hud
 
     const char* NativeWarning(Part part)
     {
-        if (part < Map) return nullptr;
+        if (!Native(part)) return nullptr;
         if (part == Crosshair && !ReticleAvailable())
             return "Requires base/Entities/h_reticle.png";
         if (!playing) return "Preview only. Join a match to see live content.";

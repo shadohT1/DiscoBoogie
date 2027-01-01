@@ -179,6 +179,113 @@ function FieldHUD::ClockText() {
     return ((%m < 10) ? "0" : "") @ %m @ ":" @ ((%s < 10) ? "0" : "") @ %s;
 }
 
+// The server names the mission after the play screen has opened, and the last
+// mission's type is still set until then. Ask only when the new one arrives.
+function FieldHUD::SetMode(%mode) {
+    if ($FieldHUD::Mode == %mode)
+        return;
+    $FieldHUD::Mode = %mode;
+    $FieldHUD::CTF = %mode == "Capture the Flag" || %mode == "LT" || %mode == "Team Rabbit";
+    for (%i = 0; %i < 2; %i++) {
+        Control::setVisible("FieldHUD::Flag" @ %i, $FieldHUD::CTF);
+        Control::setVisible("FieldHUD::Score" @ %i, $FieldHUD::CTF);
+        %state = "FieldHUD::State" @ %i;
+        FieldHUD::Set(%state, "");
+        // Without the plugin, other modes get their name beside the clock.
+        if (!$FieldHUD::CTF)
+            Control::setPosition(%state, (%i ? 303 : 97) - 200, 14);
+    }
+    if (!$FieldHUD::CTF && %mode != "Unknown")
+        FieldHUD::Set("FieldHUD::State0", "<jc>" @ $FieldHUD::Carrier @ %mode);
+}
+
+// "LT Maps", "Balanced" and "Open Call" are folders in the mission menu. The
+// rules are in the description. hud_match.hpp has the same order of checks.
+function FieldHUD::Guess(%type, %text) {
+    if (%type == "Training" || %type == "Multiple Team")
+        return %type;
+    if (%type == "LT" || %type == "LT Maps")
+        return "LT";
+    if (%type == "Trabbit" || %type == "Team Rabbit")
+        return "Team Rabbit";
+    %at = String::findSubStr(%text, "Mission Type:");
+    if (%at != -1) {
+        %rules = String::getSubStr(%text, %at, 60);
+        if (String::findSubStr(%rules, "LT Style") != -1)
+            return "LT";
+        if (String::findSubStr(%rules, "the Flag") != -1 || String::findSubStr(%rules, "The Flag") != -1)
+            return "Capture the Flag";
+        if (String::findSubStr(%rules, "Hold") != -1)
+            return "Capture and Hold";
+        if (String::findSubStr(%rules, "Destroy") != -1)
+            return "Defend and Destroy";
+        if (String::findSubStr(%rules, "Retrieve") != -1)
+            return "Find and Retrieve";
+    }
+    if (%type == "CTF" || %type == "Capture the Flag")
+        return "Capture the Flag";
+    return (%type == "") ? "Unknown" : %type;
+}
+
+// Pass an event to the plugin. It answers with the mode, which can change
+// when the first objective of an unknown map is taken.
+function FieldHUD::Tell(%what, %a, %b, %c) {
+    if (!isFunction("FieldHUD::Match"))
+        return;
+    if (!$FieldHUD::Linked) {
+        $FieldHUD::Linked = true;
+        if ($FieldHUD::Info)
+            FieldHUD::Match("mission", $ServerMissionType, $ServerText, $ServerMission);
+    }
+    FieldHUD::SetMode(FieldHUD::Match(%what, %a, %b, %c));
+}
+
+function FieldHUD::Clear(%what) {
+    $FieldHUD::Known[0] = false;
+    $FieldHUD::Known[1] = false;
+    $FieldHUD::Kills = 0;
+    $FieldHUD::Deaths = 0;
+    if (%what != "start") {
+        $FieldHUD::Info = false;
+        FieldHUD::SetMode("Unknown");
+    }
+    FieldHUD::Tell(%what);
+}
+
+function FieldHUD::onChange() { FieldHUD::ResetTime(); FieldHUD::Clear("change"); }
+function FieldHUD::onStart() { FieldHUD::ResetTime(); FieldHUD::Clear("start"); }
+function FieldHUD::onJoin() { FieldHUD::Clear("join"); }
+
+function FieldHUD::onMission() {
+    $FieldHUD::Info = true;
+    FieldHUD::SetMode(FieldHUD::Guess($ServerMissionType, $ServerText));
+    FieldHUD::Tell("mission", $ServerMissionType, $ServerText, $ServerMission);
+}
+
+function FieldHUD::onMessage(%msg) { FieldHUD::Tell("message", %msg); }
+
+function FieldHUD::Flag(%what, %team, %cl) {
+    $FieldHUD::Known[%team] = true;
+    if ($FieldHUD::Mode == "Unknown" && !$FieldHUD::Linked)
+        FieldHUD::SetMode("Capture the Flag");
+    FieldHUD::Tell("flag", %what, %team, Client::getName(%cl));
+}
+
+function FieldHUD::onTaken(%team, %cl) { FieldHUD::Flag("taken", %team, %cl); }
+function FieldHUD::onDropped(%team, %cl) { FieldHUD::Flag("dropped", %team, %cl); }
+function FieldHUD::onHome(%team, %cl) { FieldHUD::Flag("home", %team, %cl); }
+
+function FieldHUD::onKill(%killer, %victim) {
+    %me = getManagerId();
+    if (%killer == %me && %victim != %me)
+        $FieldHUD::Kills++;
+    if (%victim == %me)
+        $FieldHUD::Deaths++;
+    FieldHUD::Tell("kill", %killer, %victim);
+}
+function FieldHUD::onTeamKill(%killer, %victim) { FieldHUD::onKill(0, %victim); }
+function FieldHUD::onSuicide(%victim) { FieldHUD::onKill(%victim, %victim); }
+
 function FieldHUD::Side(%slot, %team) {
     %where = Team::Flag::Location(%team);
     // The two status lines are centered beneath the fixed score/flag pairs.
@@ -202,6 +309,10 @@ function FieldHUD::Side(%slot, %team) {
         $FieldHUD::Status[%slot] = "P" @ %carrier;
         FieldHUD::Set(%state, "<jc>" @ $FieldHUD::Carrier @ %carrier);
     }
+    // Core assumes "home" until the first flag event. Let the plugin decide
+    // what is known about a match that was already running.
+    if ($FieldHUD::Linked && !$FieldHUD::Known[%team])
+        $FieldHUD::Status[%slot] = "U";
     %score = floor(max(0, Team::Score(%team)));
     FieldHUD::Number("FieldHUD::Score" @ %slot, "score", %score, %slot ? 291 : 109, 4);
 }
@@ -229,6 +340,12 @@ function FieldHUD::Tick() {
     if ($FieldHUD::CTF) {
         FieldHUD::Side(0, Team::Friendly());
         FieldHUD::Side(1, Team::Enemy());
+    } else {
+        // The server sends scores while its menu is open.
+        if (isObject("CurServerMenu"))
+            FieldHUD::Tell("menu");
+        if ($FieldHUD::Mode == "Deathmatch")
+            FieldHUD::Set("FieldHUD::State1", "<jc>" @ $FieldHUD::Carrier @ "Kills " @ $FieldHUD::Kills @ "  Deaths " @ $FieldHUD::Deaths);
     }
     if (isFunction("FieldHUD::Present")) {
         %data = $FieldHUD::Last["FieldHUD::HealthValue"] @ " " @ $FieldHUD::Last["FieldHUD::EnergyValue"];
@@ -252,13 +369,6 @@ function FieldHUD::Wake() {
     if ($FieldHUD::Awake)
         return;
     FieldHUD::Place("FieldHUD::Match", 0.5, 0.03);
-    %type = $ServerMissionType;
-    $FieldHUD::CTF = %type == "CTF" || %type == "Capture the Flag" || %type == "LT" || %type == "Trabbit";
-    for (%i = 0; %i < 2; %i++) {
-        Control::setVisible("FieldHUD::Flag" @ %i, $FieldHUD::CTF);
-        Control::setVisible("FieldHUD::State" @ %i, $FieldHUD::CTF);
-        Control::setVisible("FieldHUD::Score" @ %i, $FieldHUD::CTF);
-    }
     $FieldHUD::Awake = true;
     FieldHUD::Tick();
     FieldHUD::Hide("healthHud");
@@ -336,10 +446,23 @@ function FieldHUD::Init() {
     FieldHUD::Part(%match, "FieldHUD::Chrono", 144, 0);
     FieldHUD::Set("FieldHUD::Chrono", FieldHUD::Picture("chrono"));
     FieldHUD::Part(%match, "FieldHUD::Timer", 0, 6);
+    FieldHUD::SetMode("Unknown");
 
     Event::Attach(eventConnected, FieldHUD::LoadWeapons);
-    Event::Attach(eventChangeMission, FieldHUD::ResetTime);
-    Event::Attach(eventMatchStarted, FieldHUD::ResetTime);
+    Event::Attach(eventChangeMission, FieldHUD::onChange);
+    Event::Attach(eventMatchStarted, FieldHUD::onStart);
+    Event::Attach(eventConnectionAccepted, FieldHUD::onJoin);
+    Event::Attach(eventLeaveServer, FieldHUD::onJoin);
+    Event::Attach(eventMissionInfo, FieldHUD::onMission);
+    Event::Attach(eventServerMessage, FieldHUD::onMessage);
+    Event::Attach(eventFlagGrab, FieldHUD::onTaken);
+    Event::Attach(eventFlagPickup, FieldHUD::onTaken);
+    Event::Attach(eventFlagDrop, FieldHUD::onDropped);
+    Event::Attach(eventFlagReturn, FieldHUD::onHome);
+    Event::Attach(eventFlagCap, FieldHUD::onHome);
+    Event::Attach(eventClientKilled, FieldHUD::onKill);
+    Event::Attach(eventClientTeamKilled, FieldHUD::onTeamKill);
+    Event::Attach(eventClientSuicided, FieldHUD::onSuicide);
     Event::Attach(eventUpdateTime, FieldHUD::Time);
     Event::Attach(eventExit, FieldHUD::Sleep);
 }

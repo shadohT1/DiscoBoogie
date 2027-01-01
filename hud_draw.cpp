@@ -21,6 +21,10 @@ namespace hud
     static std::vector<ImU32> original;
     static GLuint texture, enlarged;
     static int left = 1, top = 1, height = 0;
+    // The two team wings again, without the flag. Only one mode shows at a
+    // time, so its parts share these sprites and lend them their colors.
+    static const char* const crests[] = {"crest0","crest1"};
+    static Part crestOwner[] = {Count,Count};
 
     static bool Pack(const std::string& key, const unsigned char* rgba, int w, int h, Part owner = Count)
     {
@@ -56,6 +60,24 @@ namespace hud
             return h == 66 && Pack("upper",data.get(),w,33,Health) &&
                 Pack("lower",data.get()+33*w*4,w,33,Energy);
         return Pack(key,data.get(),w,h,owner);
+    }
+
+    // The pennant stands on one flat shade. Cover it with its neighbor.
+    static bool Crest(int i)
+    {
+        const auto it = sprites.find(i ? "wingb" : "winga");
+        if (it == sprites.end()) return false;
+        const auto s = it->second;
+        if (s.w != 134 || s.h != 58) return false;
+        std::vector<ImU32> copy(s.w*s.h);
+        for (int y = 0; y < s.h; ++y)
+            for (int x = 0; x < s.w; ++x)
+            {
+                const int a = i ? 133-x : x;
+                const int from = a >= 27 && a < 54 && y >= 7 && y < 30 ? (i ? 133-26 : 26) : x;
+                copy[y*s.w+x] = original[(s.y+y)*side+s.x+from];
+            }
+        return Pack(crests[i],reinterpret_cast<unsigned char*>(copy.data()),s.w,s.h,i ? Enemy : Friendly);
     }
 
     // Read an individual tiny, deflated PNG from the user's game archives.
@@ -128,6 +150,8 @@ namespace hud
             Image data(stbi_load(reticle.c_str(),&w,&h,nullptr,4),stbi_image_free);
             Pack("reticle",data.get(),w,h,Crosshair);
         }
+        // Full atlases keep every other panel and fall back to the flag wing.
+        for (int i : {0,1}) Crest(i);
         problem = nullptr;
         return true;
     }
@@ -159,7 +183,7 @@ namespace hud
         // Original panels are dark blue with brighter trim. Preserve their
         // luminance differences, including the two tones in a flag wing.
         bool accent = std::max({ c.x,c.y,c.z }) > .39f;
-        if (p == Friendly || p == Enemy)
+        if (RoleOf(p) == Role::Left || RoleOf(p) == Role::Right)
             accent = std::max(c.x,c.z) > .25f;
         if (p == Weapons && c.x > .3f && c.x > c.z)
             accent = true;
@@ -217,13 +241,17 @@ namespace hud
     static bool Upload()
     {
         static Layout baked{};
+        static Part crestBaked[] = {Count,Count};
         bool changed = !texture;
         bool large = layout[Crosshair].scale > 1;
-        for (int i = 0; i < Map; ++i)
+        for (int i = 0; i < Count; ++i)
         {
+            const auto p = Part(i);
+            if (Native(p) || (i > Sensor && p != crestOwner[0] && p != crestOwner[1])) continue;
             changed |= layout[i].accent != baked[i].accent || layout[i].panel != baked[i].panel;
             large |= layout[i].scale > 1;
         }
+        for (int i : {0,1}) changed |= crestOwner[i] != Count && crestOwner[i] != crestBaked[i];
         changed |= layout[Crosshair].accent != baked[Crosshair].accent ||
             layout[Crosshair].text != baked[Crosshair].text;
         if (!changed && (!large || enlarged))
@@ -233,9 +261,12 @@ namespace hud
         {
             if (s.owner == Count)
                 continue;
+            auto owner = s.owner;
+            for (int i : {0,1})
+                if (name == crests[i] && crestOwner[i] != Count) owner = crestBaked[i] = crestOwner[i];
             for (int y = s.y; y < s.y+s.h; ++y)
                 for (int x = s.x; x < s.x+s.w; ++x)
-                    pixels[y*side+x] = Shade(original[y*side+x],s.owner);
+                    pixels[y*side+x] = Shade(original[y*side+x],owner);
         }
         GLint previous;
         glGetIntegerv(GL_TEXTURE_BINDING_2D,&previous);
@@ -336,8 +367,7 @@ namespace hud
     {
         Part p;
         Rect box = Bounds(p);
-        float scale = box.size.x / (p == Health || p == Energy ? 224.f :
-            p == Clock ? 112.f : p == Friendly || p == Enemy ? 134.f : 156.f);
+        float scale = box.size.x / PanelSize(p).x;
         ImU32 text = layout[p].text;
         ImDrawList* draw = ImGui::GetBackgroundDrawList();
 
@@ -354,24 +384,187 @@ namespace hud
                 {(s.x+w)/side,(s.y+s.h)/float(side)},color);
         }
 
-        void Number(std::string value, float center, float y)
+        void Number(std::string value, float center, float y, ImU32 text)
         {
-            bool score = p == Friendly || p == Enemy;
+            bool score = RoleOf(p) == Role::Left || RoleOf(p) == Role::Right;
             const char* prefix = score ? "score" : p == Clock ? "time" : "n";
             float w = score ? 17.f : p == Clock ? 14.f : 11.f;
             float x = center - floorf((value.size()*w-(p == Clock ? 6 : 0))/2);
             for (char c : value)
             {
-                Icon(c == ':' ? "colon" : std::string(prefix)+c,x,y,text);
+                if (c == '-') draw->AddRectFilled(At(x+3,y+13),At(x+w-3,y+16),text);
+                else Icon(c == ':' ? "colon" : std::string(prefix)+c,x,y,text);
                 x += c == ':' ? 8 : w;
             }
         }
 
-        void Flag(int score, const std::string& status)
+        void Number(std::string value, float center, float y) { Number(std::move(value),center,y,text); }
+
+        static ImU32 Fade(ImU32 color, float k)
         {
-            bool ours = p == Friendly;
-            Icon(ours ? "winga" : "wingb",0,0);
-            Number(std::to_string(score),ours ? 92.f : 42.f,4);
+            return (color & 0xffffff) | (ImU32((color>>24)*k) << 24);
+        }
+
+        void Poly(ImU32 color, std::initializer_list<ImVec2> points, bool mirror = false)
+        {
+            ImVec2 at[8];
+            int n = 0;
+            for (auto q : points) at[n++] = At(mirror ? PanelSize(p).x-q.x : q.x,q.y);
+            if (mirror) std::reverse(at,at+n);
+            draw->AddConvexPolyFilled(at,n,color);
+        }
+
+        // One emblem per mode, in the place and color of the CTF pennant.
+        void Emblem(match::Mode mode, bool mirror)
+        {
+            const auto color = layout[p].accent;
+            const auto hole = Fade(layout[p].panel,1);
+            auto spot = [&](float x, float y) { return At(mirror ? 134-x : x,y); };
+            switch (mode)
+            {
+            case match::CaptureHold: // tower
+                for (float x : {30.f,37.f,44.f}) Poly(color,{{x,8},{x+5,8},{x+5,12},{x,12}},mirror);
+                Poly(color,{{30,12},{49,12},{46,16},{33,16}},mirror);
+                Poly(color,{{35,16},{44,16},{47,28},{32,28}},mirror);
+                break;
+            case match::DefendDestroy: // target
+                draw->AddCircle(spot(40,18),8*scale,color,24,2.5f*scale);
+                draw->AddCircleFilled(spot(40,18),2.5f*scale,color);
+                for (auto [x,y] : {ImVec2{40,7},{40,25}}) Poly(color,{{x-1,y},{x+1,y},{x+1,y+4},{x-1,y+4}},mirror);
+                for (auto [x,y] : {ImVec2{29,18},{47,18}}) Poly(color,{{x,y-1},{x+4,y-1},{x+4,y+1},{x,y+1}},mirror);
+                break;
+            case match::FindRetrieve: // artifact
+                Poly(color,{{34,8},{46,8},{51,15},{29,15}},mirror);
+                Poly(color,{{29,16.5f},{51,16.5f},{40,29}},mirror);
+                break;
+            case match::Deathmatch: // skull
+                draw->AddCircleFilled(spot(40,16),8.5f*scale,color,24);
+                Poly(color,{{35,22},{45,22},{45,28},{35,28}},mirror);
+                for (float x : {36.5f,43.5f}) draw->AddCircleFilled(spot(x,16.5f),2.3f*scale,hole);
+                for (float x : {38.f,41.f}) Poly(hole,{{x,25},{x+1,25},{x+1,28},{x,28}},mirror);
+                break;
+            case match::TeamDeathmatch: // squad
+                for (float x : {34.f,46.f})
+                {
+                    draw->AddCircleFilled(spot(x,12),3.6f*scale,color);
+                    Poly(color,{{x-3,17},{x+3,17},{x+5,28},{x-5,28}},mirror);
+                }
+                break;
+            default: break;
+            }
+        }
+
+        // Shorten a label that doesn't fit, rather than squeezing it.
+        void Label(std::string_view text, float x, float y, float height, float width, ImU32 color, int align = 0)
+        {
+            const float font = height*scale;
+            auto* face = LabelFace(font);
+            auto span = [&](std::string_view s) { return face->CalcTextSizeA(font,FLT_MAX,0,s.data(),s.data()+s.size()).x; };
+            float w = span(text), dots = 0;
+            if (w > width*scale)
+            {
+                dots = span("..");
+                while (!text.empty() && (w = span(text)+dots) > width*scale) text.remove_suffix(1);
+            }
+            auto at = At(x,y);
+            at.x += align == 0 ? 0 : align == 1 ? floorf((width*scale-w)/2) : floorf(width*scale-w);
+            draw->AddText(face,font,at,color,text.data(),text.data()+text.size());
+            if (dots) draw->AddText(face,font,{at.x+w-dots,at.y},color,"..");
+        }
+
+        void Tables(const Board& b)
+        {
+            const auto& s = layout[p];
+            static const ImU32 others[] = { IM_COL32(255,135,108,255), IM_COL32(255,207,105,255),
+                IM_COL32(122,245,189,255), IM_COL32(190,160,255,255) };
+            const ImU32 slate = IM_COL32(134,156,172,255), gold = IM_COL32(255,207,105,255);
+            auto shade = [&](int tone) {
+                return tone == 0 ? s.accent : tone > 0 ? others[(tone-1)%4] : tone == Cell::Loose ? gold : slate;
+            };
+            const auto size = PanelSize(p);
+            const bool wide = b.table && b.cells.size() <= 4;
+            const bool single = wide || p == RabbitBoard;
+            const int across = single ? 1 : 2;
+            const float row = 17, width = (size.x-12-(across-1)*4)/across;
+
+            // Each target list keeps to its own side. Everything else fills
+            // the rows in order.
+            int used[2] = {}, rows = 0;
+            const int most = int((size.y-16-(b.hint.empty() ? 2 : 15))/row);
+            struct Place { const Cell* cell; int column, row; };
+            std::array<Place,match::lines> places;
+            int n = 0, hidden = 0;
+            for (const auto& c : b.cells)
+            {
+                const int column = single ? 0 : c.column >= 0 ? c.column : used[1] < used[0];
+                if (used[column] >= most || n == int(places.size())) { ++hidden; continue; }
+                places[n++] = {&c,column,used[column]++};
+            }
+            rows = std::max(used[0],used[1]);
+            std::string_view hint = b.hint;
+            char more[96];
+            if (hidden)
+            {
+                std::snprintf(more,sizeof(more),"+%d more   %s",hidden,b.hint.c_str());
+                hint = match::Trim(more);
+            }
+            const float h = 16+rows*row+(hint.empty() ? 2 : 15);
+            // Hug the nearer screen edge when there are fewer rows.
+            if (box.pos.y+box.size.y/2 > ImGui::GetIO().DisplaySize.y/2)
+                box.pos.y += box.size.y-roundf(h*scale);
+
+            Poly(s.panel,{{0,0},{size.x,0},{size.x-5,h-5},{size.x-10,h},{10,h},{5,h-5}});
+            Poly(s.accent,{{0,0},{size.x,0},{size.x-.5f,1.5f},{.5f,1.5f}});
+            const float note = b.note.empty() ? 0 : size.x*.38f;
+            Label(b.title,9,2,13,size.x-18-note,s.accent);
+            if (note) Label(b.note,size.x-9-note,2,13,note,slate,2);
+            for (int i = 0; i < n; ++i)
+            {
+                const auto& c = *places[i].cell;
+                const float x = 6+places[i].column*(width+4), y = 16+places[i].row*row;
+                const auto color = shade(c.tone);
+                const auto ink = c.out ? Fade(s.text,.45f) : c.tone == Cell::Unsure ? slate : s.text;
+                Poly(Fade(color,c.out ? .07f : c.own ? .30f : .16f),{{x,y},{x+width,y},{x+width,y+row-1},{x,y+row-1}});
+                // A solid edge is held. A carried one is still on the move.
+                if (c.moving || c.tone == Cell::Open)
+                    for (float part : {0.f,6.f,12.f}) Poly(color,{{x,y+part},{x+3,y+part},{x+3,y+part+3},{x,y+part+3}});
+                else if (!c.out) Poly(color,{{x,y},{x+3,y},{x+3,y+row-1},{x,y+row-1}});
+                if (wide)
+                {
+                    Label(c.name,x+8,y+1,14,width*.48f,ink);
+                    Label(c.note,x+width*.53f,y+1,13,width*.28f,c.loose ? gold : slate);
+                    Label(c.value,x+width*.8f,y+1,14,width*.2f-5,c.dim ? Fade(s.text,.5f) : s.text,2);
+                    continue;
+                }
+                // A value takes the room it needs, up to half of the cell.
+                const float font = 12*scale;
+                const float value = c.value.empty() ? 0 :
+                    std::min(width*.5f,LabelFace(font)->CalcTextSizeA(font,FLT_MAX,0,c.value.c_str()).x/scale+3);
+                Label(c.name,x+8,y+1,14,width-13-value,ink);
+                if (value) Label(c.value,x+width-5-value,y+2,12,value,c.tone == Cell::Open ? slate : color,2);
+                if (c.out)
+                {
+                    const float font = 14*scale;
+                    const float w = std::min((width-13)*scale,LabelFace(font)->CalcTextSizeA(font,FLT_MAX,0,c.name.c_str()).x);
+                    const auto at = At(x+8,y+9);
+                    draw->AddLine(at,{at.x+w,at.y},Fade(color,.9f),std::max(1.f,scale));
+                }
+            }
+            if (!hint.empty()) Label(hint,10,h-14,12,size.x-20,slate,1);
+        }
+
+        void Wing(match::Mode mode, int score, bool dim, const std::string& status)
+        {
+            bool ours = RoleOf(p) == Role::Left;
+            if (p == Friendly || p == Enemy)
+                Icon(ours ? "winga" : "wingb",0,0);
+            else if (sprites.contains(crests[!ours]))
+            {
+                Icon(crests[!ours],0,0);
+                Emblem(mode,!ours);
+            }
+            else Icon(ours ? "winga" : "wingb",0,0);
+            Number(score < 0 ? "--" : std::to_string(score),ours ? 92.f : 42.f,4,dim ? Fade(text,.5f) : text);
             float cx = ours ? 80.f : 54.f;
             if (status.size() < 2 || status[0] == 'H')
                 Icon("home",cx-42,37,text);
@@ -393,9 +586,10 @@ namespace hud
 
     void Paint(bool editing, const Frame& f)
     {
+        const Part wings[] = {PartOf(f.mode,Role::Left),PartOf(f.mode,Role::Right)};
+        for (int i : {0,1}) crestOwner[i] = wings[i] > Sensor ? wings[i] : Count;
         if (!Upload())
             return;
-        const Frame sample{};
         for (Part p : { Health, Energy })
         {
             Canvas c{p};
@@ -431,12 +625,9 @@ namespace hud
         // by seven pixels at the default alignment.
         Canvas clock{Clock};
         clock.Icon("chrono",0,0);
-        if (f.ctf || editing)
-        {
-            auto& flags = f.ctf ? f : sample;
-            Canvas{Friendly}.Flag(flags.scores[0],flags.status[0]);
-            Canvas{Enemy}.Flag(flags.scores[1],flags.status[1]);
-        }
+        for (int i : {0,1})
+            if (wings[i] != Count) Canvas{wings[i]}.Wing(f.mode,f.scores[i],f.dim[i],f.status[i]);
         clock.Number(f.clock,56,6);
+        if (const Part board = PartOf(f.mode,Role::Board); board != Count) Canvas{board}.Tables(f.board);
     }
 }

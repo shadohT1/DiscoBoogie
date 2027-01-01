@@ -100,6 +100,7 @@
     <ClCompile Include="picker.cpp" />
     <ClCompile Include="hud.cpp" />
     <ClCompile Include="hud_draw.cpp" />
+    <ClCompile Include="hud_mode.cpp" />
     <ClCompile Include="hud_native.cpp" />
     <ClCompile Include="shapes.cpp" />
     <ClCompile Include="user32.cpp" />
@@ -112,6 +113,7 @@
     <ClInclude Include="hud.hpp" />
     <ClInclude Include="hud_internal.hpp" />
     <ClInclude Include="hud_layer.hpp" />
+    <ClInclude Include="hud_match.hpp" />
     <ClInclude Include="shapes.hpp" />
     <ClInclude Include="user32.hpp" />
   </ItemGroup>

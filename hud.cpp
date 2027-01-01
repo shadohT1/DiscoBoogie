@@ -23,6 +23,8 @@ namespace hud
             IM_COL32(174,193,202,255), IM_COL32(255,135,108,255) };
         for (int i = 0; i < Map; ++i)
             l[i] = { -1, -1, 1, accents[i], panel, ink };
+        for (int i = Sensor+1; i < Count; ++i)
+            l[i] = l[RoleOf(Part(i)) == Role::Right ? Enemy : Friendly];
         l[Chat] = {-1,-1,1,IM_COL32_WHITE,IM_COL32(7,19,29,0),IM_COL32(98,218,250,0)};
         l[Map] = {-1,-1,1,IM_COL32_WHITE,panel,IM_COL32(98,218,250,130)};
         l[Crosshair] = {-1,-1,1,IM_COL32(255,0,0,255),0,IM_COL32(255,255,0,255)};
@@ -31,9 +33,16 @@ namespace hud
     }();
     Layout layout = defaults;
     static const char* names[] = { "Health", "Energy", "Weapons", "Items",
-        "Friendly flag & score", "Clock", "Enemy flag & score", "Minimap", "Chat", "Crosshair", "Sensor Ping" };
+        "Friendly flag & score", "Clock", "Enemy flag & score", "Minimap", "Chat", "Crosshair", "Sensor Ping",
+        "Friendly towers & score", "Enemy towers & score", "Tower control",
+        "Friendly targets & score", "Enemy targets & score", "Target status",
+        "Friendly flags & score", "Enemy flags & score", "Flag status",
+        "Your kills & rank", "Leader", "Friendly team score", "Enemy team score",
+        "Team standings", "Rabbit flag", "Training objectives" };
+    static_assert(std::size(names) == Count);
     static const ImVec2 sizes[] = { {224,33}, {224,33}, {156,188}, {156,36},
         {134,58}, {112,48}, {134,58} };
+    static constexpr ImVec2 boardSize{268,99};
     Frame live;
     bool playing = false;
     const char* problem = nullptr;
@@ -63,6 +72,35 @@ namespace hud
     static constexpr unsigned Bit(Part p) { return 1u << p; }
     static unsigned group = Bit(Health);
     static int scenario = 0, weapon = 0;
+    // The mode shown in the editor. Zero follows the match, or shows CTF.
+    static int previewMode = 0;
+    static match::Mode EditMode()
+    {
+        return previewMode ? match::Mode(previewMode) :
+            playing && live.mode != match::Unknown ? live.mode : match::CTF;
+    }
+    static unsigned Visible()
+    {
+        unsigned mask = 0;
+        for (int i = 0; i < Count; ++i)
+            if (Appears(Part(i),EditMode())) mask |= Bit(Part(i));
+        return mask;
+    }
+
+    // Layouts of the other modes stay out of reach until they are shown. Move
+    // the selection to the panel with the same role when the mode changes.
+    static void KeepVisible()
+    {
+        const auto mask = Visible();
+        if (!(mask & Bit(selected)))
+        {
+            const Part twin = PartOf(EditMode(),RoleOf(selected));
+            const Part board = PartOf(EditMode(),Role::Board);
+            selected = twin != Count ? twin : board != Count ? board : Clock;
+        }
+        group = (group & mask) | Bit(selected);
+        if (grabbed >= 0 && !(mask & Bit(Part(grabbed)))) grabbed = -1;
+    }
     static float oldScale;
     static const char* message = nullptr;
 
@@ -149,6 +187,7 @@ namespace hud
         std::ifstream file(Settings());
         std::string line;
         bool legacy = true;
+        std::vector<unsigned> stored(1);
         // Active rows stay readable by older plugins. Extra profiles are
         // comments to those readers, so only the active layout is applied.
         Profile* target = &profiles.front();
@@ -167,6 +206,7 @@ namespace hud
                 {
                     profiles.push_back({line.substr(10),Current()});
                     target = &profiles.back();
+                    stored.push_back(0);
                 }
                 continue;
             }
@@ -190,12 +230,26 @@ namespace hud
                     if (s.text == defaults[Chat].text) s.text = defaults[index].text;
                 }
                 auto& state = target->saved;
+                stored[target-profiles.data()] |= Bit(Part(index));
                 state.styles[index] = s;
                 int point, locked;
                 state.anchors[index] = (in >> std::dec >> point) && point >= 0 && point <= noSnap ? point : bottomLeft;
                 if (in >> locked && locked == 1) state.locked |= Bit(Part(index));
             }
         }
+        // A layout from before the other modes had panels. Start their team
+        // wings where this player already put the CTF ones.
+        for (size_t i = 0; i < profiles.size(); ++i)
+            for (int p = Sensor+1; p < Count; ++p)
+            {
+                const auto role = RoleOf(Part(p));
+                if ((stored[i] & Bit(Part(p))) || role == Role::Board) continue;
+                const Part from = role == Role::Left ? Friendly : Enemy;
+                auto& state = profiles[i].saved;
+                state.styles[p] = state.styles[from];
+                state.anchors[p] = state.anchors[from];
+                if (state.locked & Bit(from)) state.locked |= Bit(Part(p));
+            }
         Restore(profiles.front().saved);
     }
 
@@ -247,6 +301,8 @@ namespace hud
         return true;
     }
 
+    static bool retail = false;
+
     // Same cdecl command ABI as HudKit. The script supplies a complete
     // snapshot each tick and explicitly ends it on playGui sleep.
     static const char* __cdecl Present(void*, int, int argc, const char** args)
@@ -258,7 +314,7 @@ namespace hud
         std::istringstream info(args[1]), rack(args[3]), pos(args[6]);
         if (!(info >> next.health >> next.energy >> next.items[0] >> next.items[1] >> next.items[2]))
             return "False";
-        next.ctf = bool(info >> next.scores[0] >> next.scores[1]);
+        next.mode = info >> next.scores[0] >> next.scores[1] ? match::CTF : match::Unknown;
         next.clock.assign(args[2], strnlen(args[2], 7));
         for (auto& row : next.weapons)
         {
@@ -273,6 +329,7 @@ namespace hud
         for (auto& a : next.anchors)
             if (!(pos >> a.x >> a.y))
                 return "False";
+        Follow(next,retail);
         live = std::move(next);
         playing = true;
         return "True";
@@ -305,8 +362,9 @@ namespace hud
         using Add = void(__thiscall*)(void*, int, const char*, decltype(&Present), int);
         AttachNative();
         reinterpret_cast<Add>(address)(console, 0, "FieldHUD::NativeStatus", Status, 0);
+        reinterpret_cast<Add>(address)(console, 0, "FieldHUD::Match", MatchCommand, 0);
         reinterpret_cast<Add>(address)(console, 0, "FieldHUD::Present", Present, 0);
-        registered = true;
+        registered = retail = true;
     }
 
     bool BeginFrame(bool menu)
@@ -316,7 +374,7 @@ namespace hud
         {
             grabbed = -1;
             coalescing = false;
-            scenario = weapon = 0;
+            scenario = weapon = previewMode = 0;
         }
         static const bool ready = Prepare();
         if (ready)
@@ -334,13 +392,28 @@ namespace hud
         return playing;
     }
 
-    static ImVec2 Size(Part p) { return p >= Map ? NativeBounds(p).size : sizes[p]; }
+    ImVec2 PanelSize(Part p)
+    {
+        if (p < Map) return sizes[p];
+        if (p == RabbitBoard) return {200,35};
+        return RoleOf(p) == Role::Board ? boardSize : sizes[Friendly];
+    }
+    static ImVec2 Size(Part p) { return Native(p) ? NativeBounds(p).size : PanelSize(p); }
 
     static float MaxScale(Part p)
     {
         const auto screen = ImGui::GetIO().DisplaySize;
         const auto d = Size(p);
         return std::max(.5f, std::min({ 3.f, screen.x / d.x, screen.y / d.y }));
+    }
+
+    // The two team wings that share a board's mode.
+    static std::array<Part,2> Wings(Part board)
+    {
+        for (int m = 0; m < match::ModeCount; ++m)
+            if (PartOf(match::Mode(m),Role::Board) == board)
+                return {PartOf(match::Mode(m),Role::Left),PartOf(match::Mode(m),Role::Right)};
+        return {Count,Count};
     }
 
     Rect Bounds(Part p)
@@ -368,7 +441,28 @@ namespace hud
             case Enemy: pos = { c.x+249,c.y }; break;
             case Map: case Chat: case Sensor: pos = NativeBounds(p).pos; break;
             case Crosshair: pos = { floorf(screen.x/2)-floorf(dim.x/2),floorf(screen.y/2)-floorf(dim.y/2) }; break;
-            default: break;
+            default:
+                if (RoleOf(p) == Role::Left) pos = { c.x+151-dim.x,c.y };
+                else if (RoleOf(p) == Role::Right) pos = { c.x+249,c.y };
+                else
+                {
+                    // Centered under the clock, clear of the wings, or above
+                    // it for a match bar at the bottom of the screen.
+                    const auto [at,size] = Bounds(Clock);
+                    pos.x = at.x+(size.x-dim.x)/2;
+                    float low = at.y+size.y, high = at.y;
+                    for (Part w : Wings(p))
+                    {
+                        if (w == Count) continue;
+                        const auto wing = Bounds(w);
+                        if (wing.pos.y >= at.y+size.y || wing.pos.y+wing.size.y <= at.y ||
+                            wing.pos.x >= pos.x+dim.x || wing.pos.x+wing.size.x <= pos.x) continue;
+                        low = std::max(low,wing.pos.y+wing.size.y);
+                        high = std::min(high,wing.pos.y);
+                    }
+                    pos.y = low+4 > dy ? high-4-dim.y : low+4;
+                }
+                break;
             }
         }
         pos = { roundf(std::clamp(pos.x,0.f,dx)), roundf(std::clamp(pos.y,0.f,dy)) };
@@ -377,11 +471,23 @@ namespace hud
         // small window. Push them back to the lip, in pixels, that their artwork shares.
         // ponytail: also undoes a deeper overlap made on purpose; save the screen size with the layout if anyone wants that
         static const struct { Part part, beside; bool across; float lip; } joints[] = {
-            {Health,Energy,false,1}, {Weapons,Items,false,4}, {Friendly,Clock,true,7}, {Enemy,Clock,true,7}
+            {Health,Energy,false,1}, {Weapons,Items,false,4}, {Friendly,Clock,true,7}
         };
+        const bool wing = RoleOf(p) == Role::Left || RoleOf(p) == Role::Right;
+        if (RoleOf(p) == Role::Board && s.x >= 0)
+        {
+            const auto wings = Wings(p);
+            for (Part beside : {Clock,wings[0],wings[1]})
+            {
+                if (beside == Count) continue;
+                const auto [at,size] = Bounds(beside);
+                if (pos.x >= at.x+size.x || pos.x+dim.x <= at.x || pos.y >= at.y+size.y || pos.y+dim.y <= at.y) continue;
+                pos.y = std::clamp(pos.y+dim.y/2 < at.y+size.y/2 ? at.y-dim.y : at.y+size.y,0.f,dy);
+            }
+        }
         for (const auto& joint : joints)
         {
-            if (joint.part != p || s.x < 0) continue; // the original positions are in pixels already
+            if (joint.part != (wing ? Friendly : p) || s.x < 0) continue; // the original positions are in pixels already
             const auto [at,size] = Bounds(joint.beside);
             const float lip = roundf(joint.lip*scale);
             const float overX = std::min(pos.x+dim.x,at.x+size.x)-std::max(pos.x,at.x);
@@ -417,12 +523,14 @@ namespace hud
     {
         std::array<Rect,Count> boxes{};
         Rect area{};
-        unsigned mask = 0;
+        unsigned mask = 0, hidden = 0;
         int point = bottomLeft;
 
         void Capture()
         {
-            mask = group & ~locks;
+            const unsigned visible = Visible();
+            mask = group & visible & ~locks;
+            hidden = ~visible;
             if (!mask) mask = Bit(selected);
             point = points[selected];
             ImVec2 lo = ImGui::GetIO().DisplaySize, hi{};
@@ -489,7 +597,7 @@ namespace hud
             consider(center);
             for (int i = 0; i < Count; ++i)
             {
-                if (mask & Bit(Part(i))) continue;
+                if ((mask | hidden) & Bit(Part(i))) continue;
                 const float a = axis(boxes[i].pos);
                 consider(a);
                 consider(a+axis(boxes[i].size));
@@ -579,9 +687,9 @@ namespace hud
         selected = p;
     }
 
-    enum Scenario { Normal, Critical, Flags, Pulse, Detected, Battle };
-    static const char* const states[] = { "Live", "Low health / empty jets", "Dropped / carried flags",
-        "Sensor pulse", "Full sensor alert", "All alerts" };
+    enum Scenario { Normal, Critical, Flags, Pulse, Detected, Battle, Waiting };
+    static const char* const states[] = { "Live", "Low health / empty jets", "Flags / objectives in play",
+        "Sensor pulse", "Full sensor alert", "All alerts", "Waiting for match data" };
     static const char* const weapons[] = { "Live weapon", "Disc launcher", "Chaingun", "Grenade launcher",
         "Plasma gun", "Sniper rifle", "Blaster", "ELF gun", "Mortar", "Targeting laser", "Repair gun" };
 
@@ -593,14 +701,9 @@ namespace hud
             f.health = 18;
             f.energy = 0;
         }
-        if (scenario == Flags || scenario == Battle)
-        {
-            f.ctf = true;
-            char timer[24];
-            std::snprintf(timer,sizeof(timer),"DDROP %.1f",20-fmod(time,20.));
-            f.status[0] = timer;
-            f.status[1] = "PFlag carrier";
-        }
+        const bool busy = scenario == Flags || scenario == Battle;
+        if (previewMode || busy || scenario == Waiting || f.mode == match::Unknown)
+            Sample(f,EditMode(),busy,scenario == Waiting,time);
         if (weapon)
         {
             static const Weapon rack[] = { {"disc",15,true},{"chaingun",100,true},{"grenade",8,true},
@@ -811,10 +914,13 @@ namespace hud
 
     static void GroupPicker()
     {
-        static const struct { const char* name; Part first; unsigned mask; } presets[] = {
+        // The clock is shared. The rest of the match bar belongs to the mode.
+        unsigned match = Bit(Clock);
+        for (int i = 0; i < Count; ++i)
+            if (RoleOf(Part(i)) != Role::Shared && Appears(Part(i),EditMode())) match |= Bit(Part(i));
+        const struct { const char* name; Part first; unsigned mask; } presets[] = {
             {"Single",Health,0}, {"Vitals",Health,Bit(Health)|Bit(Energy)},
-            {"Loadout",Weapons,Bit(Weapons)|Bit(Items)},
-            {"CTF",Friendly,Bit(Friendly)|Bit(Clock)|Bit(Enemy)}
+            {"Loadout",Weapons,Bit(Weapons)|Bit(Items)}, {"Match",Clock,match}
         };
         const char* name = "Custom";
         for (auto p : presets)
@@ -1004,10 +1110,15 @@ namespace hud
         const float split = floorf((width-ImGui::GetStyle().ItemSpacing.x)*.5f);
         const bool dirty = Current() != profiles[profile].saved || profile != startup;
         SectionHeader("FIELDHUD",profiles[profile].name.c_str(),message ? message : dirty ? "Unsaved" : "Saved",dirty);
-        int index = selected;
+        KeepVisible();
         ImGui::SetNextItemWidth(split);
-        if (ImGui::Combo("##element",&index,names,Count))
-            Select(Part(index),false);
+        if (ImGui::BeginCombo("##element",names[selected],ImGuiComboFlags_HeightLarge))
+        {
+            for (int i = 0; i < Count; ++i)
+                if (Appears(Part(i),EditMode()) && ImGui::Selectable(names[i],i == selected))
+                    Select(Part(i),false);
+            ImGui::EndCombo();
+        }
         ImGui::SameLine();
         ImGui::TextDisabled("Move");
         ImGui::SameLine();
@@ -1070,17 +1181,32 @@ namespace hud
         {
             Color(selected == Map || selected == Chat ? "Tint" : "Accent", s.accent); ImGui::SameLine(col);
             Color("Panel", s.panel); ImGui::SameLine(col*2);
-            Color(selected >= Map ? "Border" : "Text", s.text);
+            Color(Native(selected) ? "Border" : "Text", s.text);
         }
         ImGui::EndGroup();
         ImGui::EndDisabled();
         ImGui::Separator();
-        ImGui::PushStyleColor(ImGuiCol_Text,scenario || weapon ? gold : cyan);
+        const bool simulated = scenario || weapon || previewMode;
+        ImGui::PushStyleColor(ImGuiCol_Text,simulated ? gold : cyan);
+        ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted("PREVIEW");
         ImGui::PopStyleColor();
-        ImGui::SameLine();
-        ImGui::TextDisabled(scenario || weapon ? "Simulation ends on tab exit" :
+        ImGui::SetItemTooltip("%s",simulated ? "Simulation ends on tab exit" :
             playing ? "Following the match" : "Sample data");
+        ImGui::SameLine(split+ImGui::GetStyle().ItemSpacing.x);
+        ImGui::SetNextItemWidth(-1);
+        if (ImGui::BeginCombo("##mode",previewMode ? match::titles[previewMode] :
+            playing ? "Current game mode" : "Game mode",ImGuiComboFlags_HeightLarge))
+        {
+            for (int i = 0; i < match::ModeCount; ++i)
+                if (ImGui::Selectable(i ? match::titles[i] : playing ? "Current game mode" : "Default",i == previewMode))
+                {
+                    previewMode = i;
+                    KeepVisible();
+                }
+            ImGui::EndCombo();
+        }
+        ImGui::SetItemTooltip("Show and arrange the panels of another game mode. Each mode keeps its own layout.");
         ImGui::SetNextItemWidth(split);
         ImGui::Combo("##scenario",&scenario,states,int(std::size(states)));
         ImGui::SameLine();
@@ -1134,6 +1260,7 @@ namespace hud
     static int Manipulate()
     {
         guides = {-1,-1};
+        KeepVisible();
         auto& io = ImGui::GetIO();
         auto mouse = io.MousePos;
         bool free = !ImGui::IsWindowHovered(ImGuiHoveredFlags_AnyWindow) && !ImGui::IsAnyItemActive()
@@ -1148,7 +1275,7 @@ namespace hud
                 // sensor even in the transparent corners of a round map.
                 if (i == Count && selected == Map) continue;
                 auto p = i == Count ? selected : Part(i);
-                if (locks & Bit(p)) continue;
+                if ((locks & Bit(p)) || !Appears(p,EditMode())) continue;
                 auto [pos,size] = EditorBox(p);
                 float dx = mouse.x-pos.x, dy = mouse.y-pos.y;
                 if (dx < 0 || dy < 0 || dx > size.x || dy > size.y)
@@ -1200,7 +1327,7 @@ namespace hud
         {
             const auto part = Part(i);
             const bool member = (group & Bit(part)) != 0;
-            if (!member && i != hover) continue;
+            if ((!member && i != hover) || !Appears(part,EditMode())) continue;
             const auto [pos,dim] = EditorBox(part);
             ImVec2 corner{pos.x+dim.x,pos.y+dim.y};
             const bool locked = (locks & Bit(part)) != 0;
@@ -1272,14 +1399,14 @@ namespace hud
         {
             grabbed = -1;
             coalescing = false;
-            scenario = weapon = 0;
+            scenario = weapon = previewMode = 0;
         }
         if (playing || editing)
         {
             Frame sample;
             const Frame* f = playing ? &live : &sample;
             int signal = -1;
-            if (editing && (scenario || weapon))
+            if (editing && (scenario || weapon || previewMode || (playing && live.mode == match::Unknown)))
             {
                 if (playing) sample = live;
                 signal = Simulate(sample,ImGui::GetTime());
