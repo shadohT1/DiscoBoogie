@@ -485,49 +485,41 @@ namespace hud
             const bool wide = b.table && b.cells.size() <= 4;
             const bool single = wide || p == RabbitBoard;
             const int across = single ? 1 : 2;
-            const float row = 17, width = (size.x-12-(across-1)*4)/across;
+            const float width = (size.x-12-(across-1)*4)/across;
 
             // Each target list keeps to its own side. Everything else fills
             // the rows in order.
-            int used[2] = {}, rows = 0;
-            const int most = int((size.y-16-(b.hint.empty() ? 2 : 15))/row);
+            int used[2] = {};
             struct Place { const Cell* cell; int column, row; };
             std::array<Place,match::lines> places;
-            int n = 0, hidden = 0;
+            int n = 0;
             for (const auto& c : b.cells)
             {
+                if (n == int(places.size())) break;
                 const int column = single ? 0 : c.column >= 0 ? c.column : used[1] < used[0];
-                if (used[column] >= most || n == int(places.size())) { ++hidden; continue; }
                 places[n++] = {&c,column,used[column]++};
             }
-            rows = std::max(used[0],used[1]);
-            std::string_view hint = b.hint;
-            char more[96];
-            if (hidden)
-            {
-                std::snprintf(more,sizeof(more),"+%d more   %s",hidden,b.hint.c_str());
-                hint = match::Trim(more);
-            }
-            const float h = 16+rows*row+(hint.empty() ? 2 : 15);
+            if (!n) return;
+            // A long list gets lower rows, so that every objective shows.
+            const int rows = std::max(used[0],used[1]);
+            const float k = std::min(1.f,(size.y-6)/(rows*17)), row = 17*k;
+            const float h = 6+rows*row;
             // Hug the nearer screen edge when there are fewer rows.
             if (box.pos.y+box.size.y/2 > ImGui::GetIO().DisplaySize.y/2)
                 box.pos.y += box.size.y-roundf(h*scale);
 
             Poly(s.panel,{{0,0},{size.x,0},{size.x-5,h-5},{size.x-10,h},{10,h},{5,h-5}});
             Poly(s.accent,{{0,0},{size.x,0},{size.x-.5f,1.5f},{.5f,1.5f}});
-            const float note = b.note.empty() ? 0 : size.x*.38f;
-            Label(b.title,9,2,13,size.x-18-note,s.accent);
-            if (note) Label(b.note,size.x-9-note,2,13,note,slate,2);
             for (int i = 0; i < n; ++i)
             {
                 const auto& c = *places[i].cell;
-                const float x = 6+places[i].column*(width+4), y = 16+places[i].row*row;
+                const float x = 6+places[i].column*(width+4), y = 4+places[i].row*row;
                 const auto color = shade(c.tone);
                 const auto ink = c.out ? Fade(s.text,.45f) : c.tone == Cell::Unsure ? slate : s.text;
                 Poly(Fade(color,c.out ? .07f : c.own ? .30f : .16f),{{x,y},{x+width,y},{x+width,y+row-1},{x,y+row-1}});
                 // A solid edge is held. A carried one is still on the move.
                 if (c.moving || c.tone == Cell::Open)
-                    for (float part : {0.f,6.f,12.f}) Poly(color,{{x,y+part},{x+3,y+part},{x+3,y+part+3},{x,y+part+3}});
+                    for (float part : {0.f,6*k,12*k}) Poly(color,{{x,y+part},{x+3,y+part},{x+3,y+part+3*k},{x,y+part+3*k}});
                 else if (!c.out) Poly(color,{{x,y},{x+3,y},{x+3,y+row-1},{x,y+row-1}});
                 if (wide)
                 {
@@ -537,20 +529,19 @@ namespace hud
                     continue;
                 }
                 // A value takes the room it needs, up to half of the cell.
-                const float font = 12*scale;
+                const float font = 12*k*scale;
                 const float value = c.value.empty() ? 0 :
                     std::min(width*.5f,LabelFace(font)->CalcTextSizeA(font,FLT_MAX,0,c.value.c_str()).x/scale+3);
-                Label(c.name,x+8,y+1,14,width-13-value,ink);
-                if (value) Label(c.value,x+width-5-value,y+2,12,value,c.tone == Cell::Open ? slate : color,2);
+                Label(c.name,x+8,y+k,14*k,width-13-value,ink);
+                if (value) Label(c.value,x+width-5-value,y+2*k,12*k,value,c.tone == Cell::Open ? slate : color,2);
                 if (c.out)
                 {
-                    const float font = 14*scale;
+                    const float font = 14*k*scale;
                     const float w = std::min((width-13)*scale,LabelFace(font)->CalcTextSizeA(font,FLT_MAX,0,c.name.c_str()).x);
-                    const auto at = At(x+8,y+9);
+                    const auto at = At(x+8,y+9*k);
                     draw->AddLine(at,{at.x+w,at.y},Fade(color,.9f),std::max(1.f,scale));
                 }
             }
-            if (!hint.empty()) Label(hint,10,h-14,12,size.x-20,slate,1);
         }
 
         void Wing(match::Mode mode, int score, bool dim, const std::string& status)
@@ -566,9 +557,9 @@ namespace hud
             else Icon(ours ? "winga" : "wingb",0,0);
             Number(score < 0 ? "--" : std::to_string(score),ours ? 92.f : 42.f,4,dim ? Fade(text,.5f) : text);
             float cx = ours ? 80.f : 54.f;
-            if (status.size() < 2 || status[0] == 'H')
+            if (status.empty() || status[0] == 'H')
                 Icon("home",cx-42,37,text);
-            else
+            else if (status.size() > 1)
             {
                 auto str = status.c_str()+1;
                 float font = 15*scale;

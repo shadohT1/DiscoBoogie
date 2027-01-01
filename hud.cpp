@@ -395,7 +395,7 @@ namespace hud
     ImVec2 PanelSize(Part p)
     {
         if (p < Map) return sizes[p];
-        if (p == RabbitBoard) return {200,35};
+        if (p == RabbitBoard) return {200,23};
         return RoleOf(p) == Role::Board ? boardSize : sizes[Friendly];
     }
     static ImVec2 Size(Part p) { return Native(p) ? NativeBounds(p).size : PanelSize(p); }

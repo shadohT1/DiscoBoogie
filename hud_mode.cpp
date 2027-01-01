@@ -119,7 +119,7 @@ namespace hud
             std::snprintf(text,sizeof(text),"DDROP %.1f",left);
             return f.dropped > 0 && left > 0 ? text : "DDROPPED";
         }
-        return f.flag == Team::Home || t.fresh ? "H" : "PUNKNOWN";
+        return f.flag == Team::Home || t.fresh ? "H" : "P";
     }
 
     // Own team first, then the others in a fixed order, so a color never
@@ -153,13 +153,13 @@ namespace hud
         }
     }
 
+    // Scores and objectives only. What isn't known stays blank, or "--" for a
+    // score, and a board with nothing to list isn't drawn.
     void Compose(Frame& f, const Tracker& t, int me, double now)
     {
         f.mode = t.kind.mode;
         f.board = {};
         auto& b = f.board;
-        b.title = titles[f.mode];
-        if (t.limit > 0) b.note = "First to "+std::to_string(t.limit);
         const int sides[] = {t.Ours(),t.Theirs()};
 
         if (match::Flags(f.mode))
@@ -178,34 +178,24 @@ namespace hud
             f.scores[i] = team.scored ? team.score : -1;
             f.dim[i] = !t.Current(sides[i],now);
         }
-        const bool sync = f.scores[0] < 0 || f.scores[1] < 0;
-        const double age = now-std::min(t.teams[sides[0]].at,t.teams[sides[1]].at);
-        auto hint = [&]() {
-            if (!t.listed) b.hint = "Open Objectives to list them all";
-            else if (t.teams[sides[0]].stale) b.hint = "Open the score menu for the new score";
-            else if (sync) b.hint = "Open the score menu for scores";
-            else if (f.dim[0] || f.dim[1]) b.hint = "Scores are "+Minutes(age)+" old";
-        };
 
         switch (f.mode)
         {
         case CaptureHold:
         case FindRetrieve:
-            for (int i : {0,1}) f.status[i] = "P"+(t.listed || !t.objectives.empty() || t.fresh ?
-                std::to_string(t.Held(sides[i]))+" HELD" : std::string("NO DATA"));
+            for (int i : {0,1}) f.status[i] = t.listed || !t.objectives.empty() || t.fresh ?
+                "P"+std::to_string(t.Held(sides[i]))+" HELD" : "P";
             Objectives(b,t,now);
-            hint();
             break;
         case DefendDestroy:
             for (int i : {0,1})
             {
                 const auto [alive,all] = t.Standing(sides[i]);
                 // Messages only name what was destroyed. The total comes from the list.
-                f.status[i] = "P"+(t.listed ? std::to_string(alive)+" OF "+std::to_string(all)+" UP" :
-                    all ? std::to_string(all)+" LOST" : std::string(t.fresh ? "NONE LOST" : "NO DATA"));
+                f.status[i] = t.listed ? "P"+std::to_string(alive)+" OF "+std::to_string(all)+" UP" :
+                    all || t.fresh ? "P"+std::to_string(all)+" LOST" : "P";
             }
             Objectives(b,t,now);
-            hint();
             break;
         case Deathmatch:
         {
@@ -214,18 +204,10 @@ namespace hud
             const bool counted = t.Counted(me);
             // Without kill events the list is only as good as its last update.
             f.dim[0] = f.dim[1] = counted && !t.kills && now-std::max(t.menu,mine->second.at) > 10;
-            if (t.own < 0)
-            {
-                f.scores[0] = -1;
-                f.status[0] = "PWATCHING";
-            }
-            else
-            {
-                f.scores[0] = counted ? mine->second.kills : -1;
-                f.status[0] = rank.known && counted ? "P#"+std::to_string(rank.rank)+" OF "+std::to_string(rank.count) : "PNO DATA";
-            }
+            f.scores[0] = t.own >= 0 && counted ? mine->second.kills : -1;
+            f.status[0] = t.own >= 0 && rank.known && counted ? "P#"+std::to_string(rank.rank)+" OF "+std::to_string(rank.count) : "P";
             f.scores[1] = rank.known && rank.leader ? rank.leader->kills : -1;
-            f.status[1] = !rank.known || !rank.leader ? "POPEN SCORES" :
+            f.status[1] = !rank.known || !rank.leader ? "P" :
                 t.own >= 0 && mine != t.players.end() && rank.leader == &mine->second ? "DYOU LEAD" :
                 "P"+rank.leader->name.substr(0,12);
             break;
@@ -233,14 +215,11 @@ namespace hud
         case TeamDeathmatch:
         {
             const auto mine = t.players.find(me);
-            f.status[0] = t.own < 0 ? "PWATCHING" :
-                "PYOU "+(t.Counted(me) ? std::to_string(mine->second.kills) : std::string("--"));
-            f.status[1] = "P"+t.teams[sides[1]].name.substr(0,14);
+            f.status[0] = t.own >= 0 && t.Counted(me) ? "PYOU "+std::to_string(mine->second.kills) : "P";
+            f.status[1] = "P";
             break;
         }
         case MultipleTeam:
-            if (t.teamCount && t.kind.goal != Unknown)
-                b.title = std::to_string(t.teamCount)+" Teams: "+titles[t.kind.goal];
             for (int i = 0; i < t.teamCount; ++i)
             {
                 const auto& team = t.teams[i];
@@ -250,45 +229,26 @@ namespace hud
                 if (t.kind.goal == CTF || t.kind.goal == LT)
                 {
                     const auto s = FlagStatus(t,i,now);
-                    c.note = s[0] == 'H' ? "Home" : s == "PUNKNOWN" ? "--" : s.substr(1);
+                    c.note = s[0] == 'H' ? "Home" : s.substr(1);
                     if (s[0] == 'D') c.note[0] = 'D', c.loose = true;
                 }
                 else if (t.kind.goal == DefendDestroy)
-                    c.note = t.listed ? std::to_string(t.Standing(i).first)+" up" : "--";
+                    c.note = t.listed ? std::to_string(t.Standing(i).first)+" up" : "";
                 else if (t.kind.goal == CaptureHold || t.kind.goal == FindRetrieve)
-                    c.note = t.listed || t.fresh || !t.objectives.empty() ? std::to_string(t.Held(i))+" held" : "--";
+                    c.note = t.listed || t.fresh || !t.objectives.empty() ? std::to_string(t.Held(i))+" held" : "";
                 b.cells.push_back(std::move(c));
             }
             b.table = true;
-            {
-                double oldest = 1e18;
-                bool old = false, none = false;
-                for (int i = 0; i < t.teamCount; ++i)
-                {
-                    oldest = std::min(oldest,t.teams[i].at);
-                    old |= !t.Current(i,now);
-                    none |= !t.teams[i].scored;
-                }
-                if (none) b.hint = "Open the score menu for scores";
-                else if (old) b.hint = "Scores are "+Minutes(now-oldest)+" old";
-            }
             break;
         case Rabbit:
-        {
-            Cell c{"Waiting for flag news",{},Cell::Unsure};
             for (const auto& team : t.teams)
-                if (team.flag == Team::Carried) c = {team.carrier,"Has the flag",0};
-                else if (team.flag == Team::Field) c = {"Flag dropped",{},Cell::Loose};
-                else if (team.flag == Team::Home) c = {"Flag at its stand",{},Cell::Open};
-                else continue;
-            b.cells.push_back(std::move(c));
+            {
+                if (team.flag == Team::Carried) b.cells = {{team.carrier,"Has the flag",0}};
+                else if (team.flag == Team::Field) b.cells = {{"Flag dropped",{},Cell::Loose}};
+                else if (team.flag == Team::Home) b.cells = {{"Flag at its stand",{},Cell::Open}};
+            }
             break;
-        }
         case Training:
-            b.note = t.mission;
-            // 5_CTF and similar names sort the stock training menu.
-            if (const auto at = b.note.find_first_not_of("0123456789_ "); at != std::string::npos) b.note.erase(0,at);
-            for (auto& c : b.note) if (c == '_') c = ' ';
             Objectives(b,t,now);
             break;
         default: break;
@@ -306,7 +266,7 @@ namespace hud
         scripted = true;
         if (what == "message") live_.Message(arg(2),now);
         else if (what == "menu") live_.menu = now;
-        else if (what == "mission") live_.Mission(arg(2),arg(3),arg(4));
+        else if (what == "mission") live_.Mission(arg(2),arg(3));
         else if (what == "change") live_.Forget(true,now);
         else if (what == "join") live_.Forget(false,now);
         else if (what == "start") live_.Start(now);
@@ -372,7 +332,7 @@ namespace hud
         static const char* const types[] = { "","Capture the Flag","LT Maps","Capture and Hold","Defend and Destroy",
             "Find and Retrieve","Deathmatch","Deathmatch","Multiple Team","Rabbit","Trabbit","Training" };
         static_assert(std::size(types) == ModeCount);
-        t.Mission(types[mode],mode == MultipleTeam ? "Mission Type: <f0> Capture and Hold\n" : "",mode == Training ? "3_Towers" : "");
+        t.Mission(types[mode],mode == MultipleTeam ? "Mission Type: <f0> Capture and Hold\n" : "");
         t.Teams(count,{"Blood Eagle","Diamond Sword","Phoenix","Star Wolf"},0);
         std::array<std::string_view,lines> block{};
         const double tick = std::fmod(time,40.);

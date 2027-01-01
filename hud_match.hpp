@@ -147,10 +147,9 @@ namespace hud::match
     {
     public:
         Kind kind;
-        std::string mission;
         std::vector<Objective> objectives;
         std::array<Team,maxTeams> teams;
-        int teamCount = 0, own = Unseen, limit = 0;
+        int teamCount = 0, own = Unseen;
         bool fresh = false;    // present since the mission or match began
         bool listed = false;   // the objective list has been received
         bool synced = false;   // a complete client score list has been received
@@ -172,7 +171,6 @@ namespace hud::match
                 t.scored = present;
                 t.at = now;
             }
-            limit = 0;
             fresh = present;
             listed = synced = kills = false;
         }
@@ -185,13 +183,11 @@ namespace hud::match
             if (started && now-begun < 5) return;
             begun = now;
             auto keep = std::move(objectives);
-            const int goal = limit;
             const bool complete = listed;
             Reset(true,now);
             if (!started)
             {
                 objectives = std::move(keep);
-                limit = goal;
                 listed = complete;
             }
             started = true;
@@ -205,16 +201,14 @@ namespace hud::match
             pending = true;
             folder.clear();
             briefing.clear();
-            mission.clear();
             kind = {};
             guess = Unknown;
         }
 
-        void Mission(std::string_view type, std::string_view text, std::string_view name)
+        void Mission(std::string_view type, std::string_view text)
         {
             folder = type;
             briefing = text;
-            mission = name;
             guess = Unknown;
             Loaded();
             Update();
@@ -602,8 +596,6 @@ namespace hud::match
             if (icon.empty())
             {
                 line = Trim(line,"- \t");
-                if (Split(line," point",a,b) && b.find("needed to win the mission") != b.npos)
-                    limit = std::atoi(std::string(a).c_str());
                 if (Strip(line,"Team ") && Split(line," score = ",a,b,true) && Find(a) >= 0)
                     Score(Find(a),int(std::floor(std::atof(std::string(b).c_str()))),now);
                 return;

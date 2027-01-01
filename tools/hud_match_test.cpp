@@ -17,7 +17,7 @@ static Tracker Join(const char* type, const char* text, int teams, int own, bool
     Tracker t;
     t.teamOf = Roster;
     t.Forget(fresh);
-    t.Mission(type,text,"Test");
+    t.Mission(type,text);
     t.Teams(teams,{"Blood Eagle","Diamond Sword","Phoenix","Star Wolf"},own);
     return t;
 }
@@ -71,7 +71,7 @@ static void Capture()
     b[11] = "<f1> <Btower_enemycontrol.png>\nCapture Bridge from the Blood Eagle team to gain 5 points per minute.";
     b[12] = "<f1> <Btowers_neutral.png>\nClaim Control to gain 5 points per minute.";
     t.Lines(b,5);
-    CHECK(t.listed && t.limit == 200 && t.teams[0].score == 41 && t.teams[1].score == 12 && t.objectives.size() == 3);
+    CHECK(t.listed && t.teams[0].score == 41 && t.teams[1].score == 12 && t.objectives.size() == 3);
     CHECK(t.Held(0) == 1 && t.Held(1) == 1 && t.objectives[2].team == Nobody);
     CHECK(t.Current(0,10) && !t.Current(0,20));
     // An unchanged line must not undo what a message said later.
@@ -91,7 +91,7 @@ static void Capture()
     CHECK(t.Held(0) == 0 && t.Held(1) == 3);
     // The first match start keeps the list. A restart can't trust it.
     t.Start(40);
-    CHECK(t.listed && t.objectives.size() == 3 && t.limit == 200 && t.teams[0].score == 0);
+    CHECK(t.listed && t.objectives.size() == 3 && t.teams[0].score == 0);
     t.Start(40.2);  // the same start, reported again
     CHECK(t.listed && t.objectives.size() == 3);
     t.Start(90);
@@ -102,7 +102,7 @@ static void Capture()
     t.Forget(true,100);
     t.Lines(b,101);
     CHECK(t.objectives.empty());
-    t.Mission("Capture and Hold","","Test");
+    t.Mission("Capture and Hold","");
     t.Lines(b,102);
     CHECK(t.objectives.size() == 3 && t.listed);
     // Observers get their own wording.
@@ -251,7 +251,7 @@ static void Transitions()
     Tracker t;
     t.teamOf = Roster;
     CHECK(t.kind.mode == Unknown);
-    t.Mission("Multiple Team","Mission Type: <f0> Capture and Hold\n","TripleThreat");
+    t.Mission("Multiple Team","Mission Type: <f0> Capture and Hold\n");
     t.Teams(3,{"A","B","C"},2);
     CHECK((t.kind == Kind{MultipleTeam,CaptureHold}) && t.Ours() == 2);
     t.Message("Alpha claimed Hill for the B team!",1);
@@ -268,7 +268,7 @@ static void Transitions()
     CHECK(t.teams[0].score == 0);
     t.Teams(0,{},-1);
     t.Teams(2,{"X","Y"},-1);
-    t.Mission("LT Maps","","Next");
+    t.Mission("LT Maps","");
     CHECK(t.kind.mode == LT && t.teams[0].name == "X" && t.teams[0].score == 0);
     t.Scores({0,0},{false,false},false,11);
     t.Scores({1,0},{true,true},false,12);
@@ -279,11 +279,11 @@ static void Transitions()
     CHECK(t.teams[0].at == 14);
     // No description installed. The first event identifies the rules.
     t.Forget(false);
-    t.Mission("","","custom");
+    t.Mission("","");
     CHECK(t.kind.mode == Unknown);
     t.Flag(1,Team::Carried,"Alpha",1);
     CHECK(t.kind.mode == CTF);
-    t.Mission("","","custom2");
+    t.Mission("","");
     t.Message("Alpha claimed Hill for the X team!",1);
     CHECK(t.kind.mode == CaptureHold);
     // A list longer than the server can send stays bounded.

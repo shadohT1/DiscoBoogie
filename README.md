@@ -7,8 +7,8 @@ Original author: [Karan](https://github.com/karan283861/)
 ## Install
 
 1. Close Tribes and back up any matching files you have customized. Use a plugin-enabled installation with OpenGL selected.
-2. Extract the [beta.3 plugin](https://github.com/shadohT1/DiscoBoogie/releases/download/v0.1.0-beta.3/DiscoBoogie-Plugin-v0.1.0-beta.3.zip) beside `Tribes.exe`. The DLL belongs in `plugins\T1OpenGLMods.dll`. If Windows reports a missing MSVCP140.dll or VCRUNTIME140.dll, install the Microsoft Visual C++ x86 runtime.
-3. For a first install, extract the [104 models](https://github.com/shadohT1/DiscoBoogie/releases/download/v0.1.0-beta.1/DiscoBoogie-Models-v0.1.0-beta.1.zip) beside the executable. The pack leaves all five player suits alone. **Upgrading?** Keep your models and [solo maps](https://github.com/shadohT1/DiscoBoogie/releases/download/v0.1.0-beta.1/DiscoBoogie-TestMaps-v0.1.0-beta.1.zip). Replace the plugin, and with FieldHUD also `FieldHUD.acs.cs` from the [beta.3 kit](https://github.com/shadohT1/DiscoBoogie/releases/download/v0.1.0-beta.3/DiscoBoogie-FieldHUD-v0.1.0-beta.3.zip). Your artwork and layout stay as they are.
+2. Extract the [beta.4 plugin](https://github.com/shadohT1/DiscoBoogie/releases/download/v0.1.0-beta.4/DiscoBoogie-Plugin-v0.1.0-beta.4.zip) beside `Tribes.exe`. The DLL belongs in `plugins\T1OpenGLMods.dll`. If Windows reports a missing MSVCP140.dll or VCRUNTIME140.dll, install the Microsoft Visual C++ x86 runtime.
+3. For a first install, extract the [104 models](https://github.com/shadohT1/DiscoBoogie/releases/download/v0.1.0-beta.1/DiscoBoogie-Models-v0.1.0-beta.1.zip) beside the executable. The pack leaves all five player suits alone. **Upgrading?** Keep your models and [solo maps](https://github.com/shadohT1/DiscoBoogie/releases/download/v0.1.0-beta.1/DiscoBoogie-TestMaps-v0.1.0-beta.1.zip). Replace the plugin, and with FieldHUD also `FieldHUD.acs.cs` from the [beta.4 kit](https://github.com/shadohT1/DiscoBoogie/releases/download/v0.1.0-beta.4/DiscoBoogie-FieldHUD-v0.1.0-beta.4.zip). Your artwork and layout stay as they are.
 4. Start Tribes and press **Insert**. Use **Replacements** to compare choices, **On screen** to inspect models, or **HUD Editor** with the [optional FieldHUD kit](docs/FieldHUD.md). Press **Insert** again to resume play.
 
 Stock models may appear briefly at startup. After a fullscreen Alt-Tab, large replacement textures can look softer for a few frames as full detail returns. The game still switches display modes. To roll back, close Tribes, move the DLL out of the plugins folder and restore your backup.
@@ -119,7 +119,7 @@ msbuild T1OpenGLMods.sln /m /p:Configuration=Release /p:Platform=x86
 
 For an existing checkout, run `git submodule update --init --recursive` before building. The solution's x86 target maps to Win32. The output is `Release\T1OpenGLMods.dll`. No model, game or HUD files are required to compile it.
 
-To package a release, run `python tools/package_release.py v0.1.0-beta.3` with the desired tag. This creates separate plugin and FieldHUD kit ZIPs under `Release`. The packager uses an explicit file list and leaves existing version folders alone.
+To package a release, run `python tools/package_release.py v0.1.0-beta.4` with the desired tag. This creates separate plugin and FieldHUD kit ZIPs under `Release`. The packager uses an explicit file list and leaves existing version folders alone.
 
 ## Tools
 

@@ -1,10 +1,10 @@
 # FieldHUD setup for Tribes 1.40
 
-The model picker works without FieldHUD. The optional [FieldHUD kit](https://github.com/shadohT1/DiscoBoogie/releases/download/v0.1.0-beta.3/DiscoBoogie-FieldHUD-v0.1.0-beta.3.zip) contains the module source and a local artwork builder. **Keep the kit outside the game.** Copy only the finished module into your config.
+The model picker works without FieldHUD. The optional [FieldHUD kit](https://github.com/shadohT1/DiscoBoogie/releases/download/v0.1.0-beta.4/DiscoBoogie-FieldHUD-v0.1.0-beta.4.zip) contains the module source and a local artwork builder. **Keep the kit outside the game.** Copy only the finished module into your config.
 
 ## What you need
 
-- DiscoBoogie beta.3 and an existing 1.40 config with Core HUD, Team, Event and Schedule scripts and automatic module loading. xFont is optional. Keep `base\Interface.zip` available for the stock repair gun and unlimited ammo icons.
+- DiscoBoogie beta.4 and an existing 1.40 config with Core HUD, Team, Event and Schedule scripts and automatic module loading. xFont is optional. Keep `base\Interface.zip` available for the stock repair gun and unlimited ammo icons.
 - Windows with Bahnschrift, Python 3 and Pillow.
 - A folder containing your own inventory icons. The Minimalist WeaponHUD layout uses these names and dimensions.
 
@@ -37,14 +37,14 @@ A Tribes server sends each kind of information at a different time. FieldHUD nev
 - **Live**: server messages, and flag and kill events from servers that send them.
 - **On screen**: team and player scores arrive only while the score menu (Tab) or another server menu is open. The objective list arrives only while the Objectives screen is open.
 
-An unknown value shows as `--`, `UNKNOWN` or `NO DATA`. A score that may have changed since it arrived is dimmed, with its age or a hint below.
+The panels show only scores and objectives. An unknown score shows as `--`, and an unknown status is blank. The objective panel is hidden until there is an objective to list. A score that may have changed since it arrived is dimmed.
 
 | Mode | Live | After opening a menu or Objectives | Not available to a client |
 | --- | --- | --- | --- |
 | Capture the Flag, LT | Flag at home, dropped with return timer, carrier, captures since you joined | Score of a match already running, flags that were already taken | Return time of a flag dropped before you joined |
-| Capture and Hold | Who takes each tower | Scores, full tower list, points to win | Running score between updates |
-| Defend and Destroy | Each objective destroyed | Scores, full target list, points to win | Damage to a target that still stands |
-| Find and Retrieve | Flags taken, dropped with return timer, placed and returned | Scores, full flag list, points to win | Running score between updates |
+| Capture and Hold | Who takes each tower | Scores, full tower list | Running score between updates |
+| Defend and Destroy | Each objective destroyed | Scores, full target list | Damage to a target that still stands |
+| Find and Retrieve | Flags taken, dropped with return timer, placed and returned | Scores, full flag list | Running score between updates |
 | Deathmatch | Your kills, rank and the leader, if the server sends kill events | The same from the score list | Kill limit |
 | Team Deathmatch | Team scores every 40 seconds, your kills as above | Your kills | Kill limit |
 | Multiple Team | Flags, towers or targets per team. With more than four teams, only names and scores fit | Score of every team, up to eight | As for the goal it uses |

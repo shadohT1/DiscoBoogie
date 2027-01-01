@@ -66,7 +66,7 @@ namespace hud
         int column = -1;
         bool out = false, moving = false, own = false, dim = false, loose = false;
     };
-    struct Board { std::string title, note, hint; std::vector<Cell> cells; bool table = false; };
+    struct Board { std::vector<Cell> cells; bool table = false; };
     struct Frame
     {
         int health = 82, energy = 46, items[3] = { 1, 2, 3 };

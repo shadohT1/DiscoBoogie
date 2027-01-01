@@ -191,12 +191,10 @@ function FieldHUD::SetMode(%mode) {
         Control::setVisible("FieldHUD::Score" @ %i, $FieldHUD::CTF);
         %state = "FieldHUD::State" @ %i;
         FieldHUD::Set(%state, "");
-        // Without the plugin, other modes get their name beside the clock.
+        // Without the plugin, Deathmatch has its kills beside the clock.
         if (!$FieldHUD::CTF)
             Control::setPosition(%state, (%i ? 303 : 97) - 200, 14);
     }
-    if (!$FieldHUD::CTF && %mode != "Unknown")
-        FieldHUD::Set("FieldHUD::State0", "<jc>" @ $FieldHUD::Carrier @ %mode);
 }
 
 // "LT Maps", "Balanced" and "Open Call" are folders in the mission menu. The
@@ -235,7 +233,7 @@ function FieldHUD::Tell(%what, %a, %b, %c) {
     if (!$FieldHUD::Linked) {
         $FieldHUD::Linked = true;
         if ($FieldHUD::Info)
-            FieldHUD::Match("mission", $ServerMissionType, $ServerText, $ServerMission);
+            FieldHUD::Match("mission", $ServerMissionType, $ServerText);
     }
     FieldHUD::SetMode(FieldHUD::Match(%what, %a, %b, %c));
 }
@@ -259,7 +257,7 @@ function FieldHUD::onJoin() { FieldHUD::Clear("join"); }
 function FieldHUD::onMission() {
     $FieldHUD::Info = true;
     FieldHUD::SetMode(FieldHUD::Guess($ServerMissionType, $ServerText));
-    FieldHUD::Tell("mission", $ServerMissionType, $ServerText, $ServerMission);
+    FieldHUD::Tell("mission", $ServerMissionType, $ServerText);
 }
 
 function FieldHUD::onMessage(%msg) { FieldHUD::Tell("message", %msg); }
